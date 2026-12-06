@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- GitLab (gitlab.com or self-hosted): connect with OAuth (your own GitLab application, PKCE, no
+  secret) under Settings → GitLab.
+- New session → Repository: GitLab projects (cloned into the workspace on first use, existing
+  clones reused), git folders in the workspace, recent folders, a new local project (empty
+  repository on `master`) or any folder.
+- Repo bar under the chat: repository, branch with ahead/behind, changed files, link to the
+  remote. Switch or create branches; change the repository before the first message.
+- Create GitLab repo: creates the project (private by default, your namespace or a group), adds an
+  initial commit when needed and pushes the current branch.
+- `pi-deck git-credential`: git credential helper set up in the repositories pi-deck clones or
+  creates, so the agent's own `git push` works with automatically refreshed tokens.
+- The CLI loads the server only when it starts it (helper and `notify` start in ~0.2 s).
+- Fixed: fields with their own focus style showed a second focus outline.
+
 ## 0.1.0 (unreleased)
 
 First version.

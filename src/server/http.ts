@@ -6,7 +6,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { ClientEvent, ServerEvent, StatusReport } from "../shared/protocol.ts";
+import type { ClientEvent, GitLabProject, ServerEvent, SessionTarget, StatusReport } from "../shared/protocol.ts";
 import { LIMITS } from "../shared/protocol.ts";
 import {
 	authenticate,
@@ -27,6 +27,8 @@ import { addSubscription, notify, pushCount, recent, removeSubscription, vapidPu
 import { piOverview } from "./pi.ts";
 import { getImage } from "./wire.ts";
 import { fileInfo, fileSnapshot, listSessions, relayPrompt, relaySources, setFollowed, watchFile } from "./watcher.ts";
+import * as git from "./git.ts";
+import * as gitlab from "./gitlab.ts";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
 
@@ -119,7 +121,10 @@ const routes: { method: string; re: RegExp; auth: boolean; h: Handler }[] = [];
 const route = (method: string, pattern: string, h: Handler, auth = true) =>
 	routes.push({ method, re: new RegExp(`^${pattern.replace(/:[a-z]+/g, "([^/]+)")}$`), auth, h });
 
+let currentConfig: Config;
+
 export function buildRoutes(config: Config, version: string): void {
+	currentConfig = config;
 	route("GET", "/api/me", ({ device }) => ({ device: { id: device!.id, name: device!.name }, version, push: pushCount(device!.id) > 0, vapidKey: vapidPublicKey() }));
 
 	route(
@@ -152,9 +157,10 @@ export function buildRoutes(config: Config, version: string): void {
 
 	route("POST", "/api/sessions", async ({ req }) => {
 		const b = await json(req);
-		const cwd = b.cwd ? str(b.cwd, 1000, "folder") : config.workspace;
-		if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new HttpError(400, `Folder ${cwd} does not exist.`);
+		const cwd = await targetFolder(b.target ?? { kind: "folder", path: b.cwd ?? config.workspace });
 		const key = await hub.createSession(cwd, b.model ? str(b.model, 300, "model") : undefined);
+		// Changing the folder before the first message replaces the empty session.
+		if (typeof b.replace === "string") hub.discardEmpty(b.replace);
 		return { key };
 	});
 
@@ -227,6 +233,106 @@ export function buildRoutes(config: Config, version: string): void {
 		res.writeHead(200, { "Content-Type": img.mime, "Cache-Control": "private, max-age=86400, immutable", "Content-Length": img.data.length, "Content-Disposition": "inline" });
 		res.end(img.data);
 		return undefined;
+	});
+
+	// ----- git and GitLab
+	route("GET", "/api/sessions/:key/repo", async ({ params }) => ({ repo: await git.repoInfo(sessionCwd(params[0]!)) }));
+
+	route("GET", "/api/sessions/:key/branches", async ({ params }) => {
+		const info = await git.repoInfo(sessionCwd(params[0]!));
+		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
+		return git.branches(info.root);
+	});
+
+	route("POST", "/api/sessions/:key/branch", async ({ req, params }) => {
+		const b = await json(req, 4096);
+		const info = await git.repoInfo(idleDeckCwd(params[0]!));
+		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
+		await git.switchBranch(info.root, str(b.name, 200, "branch"), b.create === true);
+		return { repo: await git.repoInfo(info.root) };
+	});
+
+	route("POST", "/api/sessions/:key/publish", async ({ req, params }) => {
+		const b = await json(req, 8192);
+		const dir = idleDeckCwd(params[0]!);
+		const visibility = ["private", "internal", "public"].includes(b.visibility) ? b.visibility : "private";
+		const namespaceId = b.namespaceId === undefined || b.namespaceId === null ? undefined : Number(b.namespaceId);
+		if (namespaceId !== undefined && (!Number.isInteger(namespaceId) || namespaceId <= 0)) throw new HttpError(400, "Unknown namespace.");
+		const r = await git.publish(dir, { name: str(b.name, 255, "name"), namespaceId, visibility });
+		return { ...r, repo: await git.repoInfo(dir) };
+	});
+
+	route("GET", "/api/git/repos", async ({ url }) => {
+		const q = (url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 100);
+		const local = git.localRepos(config.workspace);
+		const byRemote = new Map(local.filter((r) => r.remote).map((r) => [git.remoteKey(r.remote!), r.path]));
+		let projects: GitLabProject[] = [];
+		let gitlabError: string | undefined;
+		if (gitlab.connected()) {
+			try {
+				projects = (await gitlab.projects(q || undefined)).map((p) => ({ ...p, local: byRemote.get(git.remoteKey(p.webUrl)) }));
+			} catch (e) {
+				gitlabError = (e as Error).message;
+			}
+		}
+		return {
+			workspace: config.workspace,
+			local: q ? local.filter((r) => r.name.toLowerCase().includes(q) || r.remote?.toLowerCase().includes(q)) : local,
+			projects,
+			gitlabError,
+		};
+	});
+
+	route("GET", "/api/git/gitlab", ({ req }) => gitlab.status(redirectUris(req)));
+
+	route("POST", "/api/git/gitlab/authorize", async ({ req }) => {
+		const b = await json(req, 4096);
+		const base = str(b.base ?? gitlab.DEFAULT_BASE, 300, "GitLab address");
+		const clientId = str(b.clientId, 200, "Application ID");
+		return { url: gitlab.authorizeUrl(base, clientId, `${originOf(req)}${gitlab.CALLBACK_PATH}`) };
+	});
+
+	// GitLab sends the browser back here. The session cookie is SameSite=Strict, so it is not sent on
+	// this cross-site redirect; the one-time state (handed to a paired device) and PKCE protect the login.
+	route(
+		"GET",
+		gitlab.CALLBACK_PATH,
+		async ({ url, res }) => {
+			const state = url.searchParams.get("state") ?? "";
+			const code = url.searchParams.get("code") ?? "";
+			const denied = url.searchParams.get("error_description") ?? url.searchParams.get("error");
+			let result = "connected";
+			let message = "";
+			try {
+				if (denied) throw new Error(denied);
+				if (!state || !code || state.length > 200 || code.length > 2000) throw new Error("GitLab sent an incomplete answer.");
+				await gitlab.completeLogin(state, code);
+			} catch (e) {
+				result = "error";
+				message = (e as Error).message.slice(0, 300);
+			}
+			res.writeHead(302, { Location: `/settings?gitlab=${result}${message ? `&message=${encodeURIComponent(message)}` : ""}`, "Cache-Control": "no-store" });
+			res.end();
+			return undefined;
+		},
+		false,
+	);
+
+	route("GET", "/api/git/gitlab/namespaces", async () => ({ namespaces: await gitlab.namespaces() }));
+
+	route("POST", "/api/git/gitlab/disconnect", async () => {
+		await gitlab.disconnect();
+		return { ok: true };
+	});
+
+	// For `pi-deck git-credential`, which git runs as a credential helper. Local CLI token only.
+	// tailscale serve also connects from 127.0.0.1, so the Host must be loopback as well.
+	route("POST", "/api/git/credential", async ({ req, device }) => {
+		const ip = req.socket.remoteAddress ?? "";
+		if (device!.kind !== "cli" || !isLoopbackHost(req) || !/^(127\.|::1$|::ffff:127\.)/.test(ip)) throw new HttpError(403, "Only the local command line can ask for git credentials.");
+		const b = await json(req, 4096);
+		const cred = await gitlab.gitCredential(str(b.protocol ?? "", 20, "protocol"), str(b.host ?? "", 300, "host"));
+		return cred ?? {};
 	});
 
 	// ----- status, integrations, actions
@@ -324,6 +430,42 @@ function pickNotify(n: any) {
 	for (const k of ["done", "waiting", "error", "info"]) if (typeof n[k] === "boolean") out[k] = n[k];
 	if (["followed", "all", "none"].includes(n.external)) out.external = n.external;
 	return out;
+}
+
+/** Folder of any session pi-deck knows, live or watched. */
+function sessionCwd(key: string): string {
+	const cwd = hub.liveInfo(key)?.cwd ?? fileInfo(key)?.cwd;
+	if (!cwd) throw new HttpError(404, "Session not found.");
+	return cwd;
+}
+
+/** Git changes only in pi-deck's own sessions, and not while the agent works in the folder. */
+function idleDeckCwd(key: string): string {
+	const l = hub.liveInfo(key);
+	if (!l) throw new HttpError(409, "Open this session in pi-deck first.");
+	if (l.status !== "idle" && l.status !== "error") throw new HttpError(409, "Wait until the agent finishes.");
+	return l.cwd;
+}
+
+async function targetFolder(t: SessionTarget): Promise<string> {
+	if (t?.kind === "gitlab") return git.cloneProject(currentConfig.workspace, Number(t.projectId));
+	if (t?.kind === "new") return git.newLocalProject(currentConfig.workspace, str(t.name, 100, "name"));
+	const dir = path.resolve(str(t?.path, 1000, "folder"));
+	if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new HttpError(400, `Folder ${dir} does not exist.`);
+	return dir;
+}
+
+const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof gitlab.GitLabError ? new HttpError(e.status, e.message) : e);
+
+/** The address the browser used: http on loopback, https through tailscale serve. */
+function originOf(req: http.IncomingMessage): string {
+	return `${isLoopbackHost(req) ? "http" : "https"}://${String(req.headers.host)}`;
+}
+
+function redirectUris(req: http.IncomingMessage): string[] {
+	const port = currentConfig.port;
+	const all = [originOf(req), `http://127.0.0.1:${port}`, `http://localhost:${port}`, ...currentConfig.allowedHosts.map((h) => `https://${h}`)];
+	return [...new Set(all)].map((o) => `${o}${gitlab.CALLBACK_PATH}`);
 }
 
 // ---------------------------------------------------------------- static files
@@ -427,6 +569,7 @@ export function createServer(config: Config, version: string): http.Server {
 			const out = await r.h({ req, res, url, device, params });
 			if (!res.headersSent) send(res, 200, out);
 		} catch (e) {
+			e = asHttp(e);
 			const status = e instanceof HttpError ? e.status : 500;
 			if (status === 500) console.error(`[http] ${req.method} ${url.pathname}:`, e);
 			if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) });

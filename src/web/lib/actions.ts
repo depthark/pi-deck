@@ -1,5 +1,5 @@
 // Everything the UI does to the server, with the store updates that follow.
-import type { DeckNotification, SessionSnapshot, SessionSummary, Settings, StatusReport } from "../../shared/protocol.ts";
+import type { DeckNotification, GitLabStatus, SessionSnapshot, SessionSummary, SessionTarget, Settings, StatusReport } from "../../shared/protocol.ts";
 import { api, ApiError } from "./api.ts";
 import { navigate } from "./router.ts";
 import { applySnapshot, getState, setState, toast, updateView } from "./store.ts";
@@ -67,10 +67,29 @@ export async function abortSession(key: string): Promise<void> {
 	}
 }
 
-export async function createSession(cwd: string, model?: string): Promise<void> {
-	const r = await api.post<{ key: string }>("/api/sessions", { cwd, model });
+/** Start a session in a folder, a GitLab project (cloned when needed) or a new local folder.
+ *  With `replace`, the empty session it comes from is dropped and the URL replaced. */
+export async function createSession(target: SessionTarget, model?: string, replace?: string): Promise<void> {
+	const r = await api.post<{ key: string }>("/api/sessions", { target, model, replace });
 	await loadSessions();
-	navigate({ name: "session", key: r.key });
+	navigate({ name: "session", key: r.key }, !!replace);
+}
+
+export async function loadGitLab(): Promise<GitLabStatus> {
+	const g = await api.get<GitLabStatus>("/api/git/gitlab");
+	setState({ gitlab: g });
+	return g;
+}
+
+/** Off to GitLab's consent page; it comes back to /settings. */
+export async function connectGitLab(base: string, clientId: string): Promise<void> {
+	const r = await api.post<{ url: string }>("/api/git/gitlab/authorize", { base, clientId });
+	location.assign(r.url);
+}
+
+export async function disconnectGitLab(): Promise<void> {
+	await api.post("/api/git/gitlab/disconnect");
+	await loadGitLab();
 }
 
 export async function resumeSession(key: string): Promise<void> {

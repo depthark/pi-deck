@@ -5,6 +5,7 @@ import type {
 	ChatItem,
 	DeckNotification,
 	Dialog,
+	GitLabStatus,
 	IntegrationStatus,
 	SessionSnapshot,
 	SessionState,
@@ -42,6 +43,7 @@ export interface AppState {
 	status?: StatusReport;
 	integrations: IntegrationStatus[];
 	settings?: Settings;
+	gitlab?: GitLabStatus;
 	toast?: { id: number; text: string; kind: "info" | "error" };
 }
 

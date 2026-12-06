@@ -159,6 +159,62 @@ export interface Settings {
 	notify: { done: boolean; waiting: boolean; error: boolean; info: boolean; external: "followed" | "all" | "none" };
 }
 
+/** Git state of a session's folder. Read from the working tree, never from the network. */
+export interface RepoInfo {
+	git: boolean;
+	/** Top of the working tree (or the folder itself when it is not a repository). */
+	root: string;
+	name: string;
+	branch?: string;
+	detached?: boolean;
+	upstream?: string;
+	ahead?: number;
+	behind?: number;
+	/** Changed and untracked files. */
+	changes?: number;
+	remote?: { url: string; host: string; web?: string; gitlab: boolean };
+}
+
+export interface GitLabStatus {
+	/** Instance URL, e.g. https://gitlab.com. */
+	base: string;
+	clientId?: string;
+	connected: boolean;
+	user?: { username: string; name: string };
+	/** Redirect URIs to register in the GitLab application, one per address pi-deck answers on. */
+	redirectUris: string[];
+	/** Set when the stored login stopped working (revoked or expired refresh token). */
+	error?: string;
+}
+
+export interface GitLabProject {
+	id: number;
+	name: string;
+	path: string;
+	pathWithNamespace: string;
+	webUrl: string;
+	visibility: string;
+	lastActivity: string;
+	/** Already cloned into the workspace. */
+	local?: string;
+}
+
+export interface GitLabNamespace {
+	id: number;
+	name: string;
+	fullPath: string;
+	kind: "user" | "group";
+}
+
+export interface LocalRepo {
+	name: string;
+	path: string;
+	remote?: string;
+}
+
+/** Where a new session runs: an existing folder, a GitLab project (cloned on demand) or a new local folder. */
+export type SessionTarget = { kind: "folder"; path: string } | { kind: "gitlab"; projectId: number } | { kind: "new"; name: string };
+
 /** Server → client over the WebSocket. */
 export type ServerEvent =
 	| { t: "hello"; version: string; device: string }

@@ -114,10 +114,13 @@ body {
 	}
 }
 
-:focus-visible {
-	outline: 2px solid var(--brand);
-	outline-offset: 2px;
-	border-radius: 6px;
+/* In the base layer, so a field that draws its own focus (outline-none + ring or border) wins. */
+@layer base {
+	:focus-visible {
+		outline: 2px solid var(--brand);
+		outline-offset: 2px;
+		border-radius: 6px;
+	}
 }
 button {
 	cursor: pointer;

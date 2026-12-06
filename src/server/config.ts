@@ -74,6 +74,23 @@ export interface State {
 	/** Session files created in pi-deck (resolved paths), so they stay writable after a restart. */
 	deckSessions: string[];
 	settings?: Partial<Settings>;
+	gitlab?: GitLabState;
+}
+
+/** GitLab connection. Tokens never leave the server; git gets them through the credential helper. */
+export interface GitLabState {
+	base: string;
+	clientId: string;
+	auth?: {
+		accessToken: string;
+		refreshToken: string;
+		expiresAt: number;
+		/** The redirect URI and PKCE verifier the login used; GitLab wants them again on refresh. */
+		redirectUri: string;
+		verifier: string;
+		user: { id: number; username: string; name: string };
+	};
+	error?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -176,6 +193,7 @@ export function loadState(): State {
 		recentCwds: s.recentCwds ?? [],
 		deckSessions: s.deckSessions ?? [],
 		settings: s.settings,
+		gitlab: s.gitlab,
 	};
 	return stateCache;
 }

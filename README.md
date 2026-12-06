@@ -18,6 +18,9 @@ MCP servers and settings work exactly as they do in the terminal.
 - **Status.** Models, skills, extensions and MCP servers, plus a llama.cpp server or router
   (load and unload models), the GPU and WattLlama power readings when they are there.
 - **Voice.** Dictation in the browser, and voice messages through any Whisper-compatible server.
+- **Repositories.** Pick where a session works from a list under the chat: your GitLab projects
+  (cloned on first use), git folders in your workspace, or a new local project. Switch or create
+  branches, and turn a local folder into a new GitLab repository with one push.
 - **π.** A small animated companion that shows what the agent is doing.
 
 Remote access goes through [Tailscale](https://tailscale.com): pi-deck never listens on your
@@ -142,6 +145,39 @@ curl -X POST http://127.0.0.1:4317/api/notify \
   -H "Authorization: Bearer $(cat ~/.pi-deck/cli-token)" -H "X-Pi-Deck: 1" \
   -H "Content-Type: application/json" -d '{"title":"nightly","body":"Backup finished","kind":"done"}'
 ```
+
+### GitLab
+
+pi-deck signs in to GitLab (gitlab.com or your own instance) with OAuth, the way hosted coding
+agents do: **Connect GitLab** sends you to GitLab, you allow access to your projects, and you
+come back. Because pi-deck runs at your own address, you register the GitLab application once:
+
+1. In GitLab, open **Preferences → Applications** and add an application named `pi-deck`.
+2. As Redirect URIs, paste the addresses shown in pi-deck under **Settings → GitLab** (one per
+   address pi-deck answers on, e.g. `http://127.0.0.1:4317/api/git/gitlab/callback` and your
+   Tailscale address).
+3. Untick **Confidential** (pi-deck uses PKCE, so there is no client secret) and tick the `api`
+   scope.
+4. Paste the Application ID in pi-deck and connect.
+
+What it does then:
+
+- **New session → Repository** lists your GitLab projects next to the git folders in
+  `workspace`. A project is cloned into `workspace/<project>` the first time; an existing clone
+  with the same remote is reused.
+- **New local project** creates `workspace/<name>` with an empty repository on `master`.
+- **Under the chat** you see the repository, the branch (switch or create one while the agent is
+  idle), how far it is ahead or behind, and changed files. Before the first message you can still
+  pick another repository.
+- **Create GitLab repo** (for a folder without a remote) creates the project in your namespace
+  or a group, private by default, adds an `Initial commit` if there is none yet, and pushes the
+  current branch.
+- **The agent pushes as usual.** pi-deck adds a git credential helper to the repositories it
+  clones or creates (`pi-deck git-credential`), scoped to your GitLab's address. `git push` from
+  the agent just works, the token is refreshed automatically, and it is never put in the agent's
+  environment or in a remote URL.
+
+Tokens are kept in `~/.pi-deck/state.json` (owner-only) and revoked on **Disconnect**.
 
 ### Relays
 

@@ -6,14 +6,10 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ensureCliToken, newPairCode } from "./auth.ts";
 import { flushState, HOME, loadConfig, paths } from "./config.ts";
-import { disposeAll, initHub } from "./hub.ts";
-import { createServer } from "./http.ts";
-import { initIntegrations } from "./integrations.ts";
-import { initNotifications } from "./notify.ts";
-import { piVersion } from "./pi.ts";
 import { disableRemote, enableRemote } from "./remote.ts";
 import { installService, uninstallService } from "./service.ts";
-import { initWatcher } from "./watcher.ts";
+// The server modules load the pi SDK (seconds), so they are imported only by the commands that
+// need them; `git-credential` runs on every push and must start fast.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const VERSION: string = (() => {
@@ -37,6 +33,7 @@ Usage:
   pi-deck service install      Start pi-deck at login
   pi-deck service uninstall    Remove the login item
   pi-deck doctor               Check the setup
+  pi-deck git-credential get   git credential helper for the connected GitLab (set up by pi-deck)
   pi-deck --version
 
 Config: ${paths.config}`;
@@ -74,6 +71,14 @@ function openBrowser(url: string): void {
 
 async function serve(args: string[]): Promise<void> {
 	const config = loadConfig();
+	const [{ disposeAll, initHub }, { createServer }, { initIntegrations }, { initNotifications }, { piVersion }, { initWatcher }] = await Promise.all([
+		import("./hub.ts"),
+		import("./http.ts"),
+		import("./integrations.ts"),
+		import("./notify.ts"),
+		import("./pi.ts"),
+		import("./watcher.ts"),
+	]);
 	initNotifications();
 	ensureCliToken(
 		() => {
@@ -123,7 +128,7 @@ async function doctor(): Promise<void> {
 	try {
 		const c = loadConfig();
 		ok(`config ${paths.config}`);
-		ok(`pi SDK ${piVersion()}`);
+		ok(`pi SDK ${(await import("./pi.ts")).piVersion()}`);
 		const res = await fetch(`http://127.0.0.1:${c.port}/api/me`, { signal: AbortSignal.timeout(2000) }).catch(() => null);
 		(res ? ok : bad)(res ? `server answers on port ${c.port}` : `server is not running on port ${c.port}`);
 		if (c.allowedHosts.length) ok(`remote names: ${c.allowedHosts.join(", ")}`);
@@ -133,6 +138,30 @@ async function doctor(): Promise<void> {
 		bad((e as Error).message);
 	}
 	console.log(`pi-deck ${VERSION} doctor\n${lines.join("\n")}`);
+}
+
+/** git credential helper protocol: key=value lines on stdin, answer on stdout. Only "get" is
+ *  answered; tokens are kept and refreshed by the server, so "store" and "erase" do nothing. */
+async function gitCredential(op: string | undefined): Promise<void> {
+	// Read stdin to the end for every operation: exiting while git still writes breaks its pipe,
+	// and git then reports a successful push as failed.
+	let input = "";
+	for await (const chunk of process.stdin) input += chunk;
+	if (op !== "get") return;
+	const fields = Object.fromEntries(
+		input
+			.split(/\r?\n/)
+			.map((l) => l.split("="))
+			.filter((kv) => kv.length >= 2)
+			.map(([k, ...v]) => [k!.trim(), v.join("=")]),
+	);
+	try {
+		const cred = await callRunning("/api/git/credential", { protocol: fields.protocol ?? "", host: fields.host ?? "" });
+		if (cred.username && cred.password) process.stdout.write(`username=${cred.username}\npassword=${cred.password}\n`);
+	} catch (e) {
+		// No answer lets git try the next helper; the message says why pushing may fail.
+		process.stderr.write(`pi-deck: ${(e as Error).message}\n`);
+	}
 }
 
 async function main(): Promise<void> {
@@ -178,6 +207,8 @@ async function main(): Promise<void> {
 			break;
 		case "doctor":
 			return doctor();
+		case "git-credential":
+			return gitCredential(args[1]);
 	}
 	console.log(HELP);
 	process.exitCode = 1;

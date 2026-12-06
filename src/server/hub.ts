@@ -2,6 +2,7 @@
 // to the bus as chat items and deltas, asks for approvals when they are on, forwards extension
 // dialogs to the app, and raises notifications when a run settles.
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { createAgentSession, SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Approval, ChatItem, Dialog, SessionSnapshot, SessionState, SessionStatus, SessionSummary } from "../shared/protocol.ts";
@@ -185,6 +186,30 @@ function dispose(key: string): void {
 	l.unsubscribe();
 	l.session.dispose();
 	live.delete(key);
+}
+
+/** Folder and status of a live session. */
+export function liveInfo(key: string): { cwd: string; status: SessionStatus; messages: number } | undefined {
+	const l = live.get(key);
+	return l && { cwd: l.cwd, status: l.status, messages: l.list.items.filter((i) => i.kind === "user" || i.kind === "assistant").length };
+}
+
+/** Drop a pi-deck session nobody wrote in yet (used when the folder is changed before the first message). */
+export function discardEmpty(key: string): boolean {
+	const l = live.get(key);
+	if (!l || !l.session.isIdle || l.list.items.some((i) => i.kind === "user" || i.kind === "assistant")) return false;
+	dispose(key);
+	const st = loadState();
+	st.deckSessions = st.deckSessions.filter((p) => p !== l.path);
+	saveState();
+	try {
+		// pi may already have written the header; remove the file only if it holds no message.
+		if (!fs.readFileSync(l.path, "utf8").includes('"type":"message"')) fs.unlinkSync(l.path);
+	} catch {
+		/* never written */
+	}
+	emit({ t: "session_removed", key });
+	return true;
 }
 
 export function disposeAll(): void {

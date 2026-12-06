@@ -16,6 +16,8 @@ SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 | `src/server/wire.ts` | pi messages → `ChatItem`s (shared by hub and watcher), image store, clipping. |
 | `src/server/notify.ts` | Notification history, Web Push (VAPID), subscription checks. |
 | `src/server/integrations.ts` | llama.cpp, nvidia-smi, WattLlama, speech to text, configured actions. |
+| `src/server/gitlab.ts` | GitLab OAuth (code + PKCE, own app per install), token refresh, projects, namespaces, project creation. |
+| `src/server/git.ts` | Folder state for the repo bar, local repositories, clone, new local project, publish, credential helper setup. |
 | `src/server/pi.ts` | SDK access: model runtime, resource loader with the CLI's built-in extensions, status overview. |
 | `src/server/config.ts` | `~/.pi-deck/config.json` (user) and `state.json` (pi-deck, secrets, owner-only). |
 | `src/web/` | React 19 + Vite + Tailwind 4 app. `lib/` holds store, socket, API, media; `components/` the screens. |
@@ -45,9 +47,20 @@ SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 - **No shell.** Actions run with `spawn(..., { shell: false })`. Never build a command string.
 - **Model output is untrusted.** Markdown goes through DOMPurify; remote images are dropped;
   links get `rel="noopener noreferrer nofollow"`.
-- **Server-side fetches go only to configured URLs** (llama.cpp, WattLlama, STT, relays) or to
+- **Server-side fetches go only to configured URLs** (llama.cpp, WattLlama, STT, relays), the connected GitLab instance, or
   known push services (`PUSH_HOSTS` in `notify.ts`).
 - **Recordings never touch disk.** Audio for speech to text stays in memory.
+- **GitLab tokens stay on the server.** They live in `state.json`, go to git only through
+  `POST /api/git/credential` (CLI device on loopback, connected host only), and never into the
+  agent's environment, a remote URL, a log or a response to the browser. Clone URLs from the API
+  must be on the connected instance. Refreshes are serialized because GitLab rotates refresh
+  tokens.
+- **git runs without a shell**, with prompts off, and user input (branch names, URLs, paths) only
+  after `--` or validated (`check-ref-format`, `folderName`). Branch switches and publishing
+  only while the session is idle.
+- **`cli.ts` imports the server lazily.** `pi-deck git-credential` runs on every push and must
+  start fast; keep heavy imports (pi SDK) out of its top level. It must read stdin to the end
+  for every operation, or git reports a successful push as failed.
 - **The UI stays universal.** No persona, name or art from any one user's setup in the app. π's
   lines come from `src/web/lib/persona.ts`.
 

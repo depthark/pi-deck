@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Command } from "../../shared/protocol.ts";
 import { LIMITS } from "../../shared/protocol.ts";
 import { abortSession, sendPrompt } from "../lib/actions.ts";
@@ -11,7 +11,7 @@ import { IconButton } from "./ui.tsx";
 
 const DRAFT_KEY = (k: string) => `pi-deck:draft:${k}`;
 
-export function Composer({ sessionKey, busy, deck }: { sessionKey: string; busy: boolean; deck: boolean }) {
+export function Composer({ sessionKey, busy, deck, footer }: { sessionKey: string; busy: boolean; deck: boolean; footer?: ReactNode }) {
 	const sttOn = useStore((s) => s.status?.features.stt ?? false);
 	const { dictationLang } = usePrefs();
 	const [text, setText] = useState(() => {
@@ -234,6 +234,7 @@ export function Composer({ sessionKey, busy, deck }: { sessionKey: string; busy:
 						</button>
 					)}
 				</div>
+				{footer}
 			</div>
 		</div>
 	);

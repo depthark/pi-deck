@@ -10,6 +10,7 @@ import { useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
 import { Back, Bell, BellOff } from "./Icons.tsx";
 import { Mascot } from "./Mascot.tsx";
+import { RepoBar } from "./Repo.tsx";
 import { ApprovalCard, DialogCard, MessageList } from "./Messages.tsx";
 import { Button, Empty, IconButton } from "./ui.tsx";
 
@@ -147,7 +148,13 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 			)}
 
 			{summary?.writable ? (
-				<Composer key={sessionKey} sessionKey={sessionKey} busy={busy} deck={deck} />
+				<Composer
+					key={sessionKey}
+					sessionKey={sessionKey}
+					busy={busy}
+					deck={deck}
+					footer={<RepoBar sessionKey={sessionKey} deck={deck} busy={busy} empty={!items.some((i) => i.kind === "user" || i.kind === "assistant")} model={model} />}
+				/>
 			) : summary ? (
 				<div className="safe-bottom flex-none border-t border-line px-4 py-3">
 					<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">

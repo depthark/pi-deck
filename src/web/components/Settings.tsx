@@ -8,7 +8,8 @@ import { setPrefs, usePrefs } from "../lib/prefs.ts";
 import { disablePush, enablePush, pushSupport } from "../lib/push.ts";
 import { play, unlockAudio } from "../lib/sound.ts";
 import { setState, toast, useStore } from "../lib/store.ts";
-import { Button, Row, Section, Sheet, Toggle } from "./ui.tsx";
+import { GitLabSection } from "./Repo.tsx";
+import { Button, Row, Section, Segmented, Sheet, Toggle } from "./ui.tsx";
 
 interface DeviceInfo {
 	id: string;
@@ -21,25 +22,6 @@ interface DeviceInfo {
 }
 
 const select = "min-h-9 rounded-lg bg-sunken px-2 text-[15px]";
-
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
-	return (
-		<div role="radiogroup" aria-label={label} className="flex rounded-lg bg-sunken p-0.5">
-			{options.map((o) => (
-				<button
-					key={o.value}
-					type="button"
-					role="radio"
-					aria-checked={value === o.value}
-					onClick={() => onChange(o.value)}
-					className={`min-h-9 rounded-md px-3 text-[14px] ${value === o.value ? "bg-surface font-medium shadow-sm" : "text-muted"}`}
-				>
-					{o.label}
-				</button>
-			))}
-		</div>
-	);
-}
 
 function AddDevice({ onClose }: { onClose: () => void }) {
 	const [code, setCode] = useState<{ code: string; expires: number; remoteUrls: string[] } | null>(null);
@@ -219,6 +201,8 @@ export function Settings() {
 					)}
 				</Section>
 			)}
+
+			<GitLabSection />
 
 			<Section title="Voice">
 				<Row label="Dictation language" detail="Used by the microphone button." htmlFor="dict-lang">

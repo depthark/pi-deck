@@ -33,3 +33,7 @@ export const Folder = (p: P) => <Icon {...p}><path d="M3.5 7.5A1.5 1.5 0 015 6h4
 export const Copy = (p: P) => <Icon {...p}><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6a1.5 1.5 0 00-1.5-1.5H6A1.5 1.5 0 004.5 6v8A1.5 1.5 0 006 15.5h2.5" /></Icon>;
 export const Play = (p: P) => <Icon {...p}><path d="M8 5.5v13l10.5-6.5z" /></Icon>;
 export const Bolt = (p: P) => <Icon {...p}><path d="M13 3L5 13.5h6L10.5 21 19 10h-6z" /></Icon>;
+export const Branch = (p: P) => <Icon {...p}><circle cx="6.5" cy="5.5" r="2" /><circle cx="6.5" cy="18.5" r="2" /><circle cx="17.5" cy="7.5" r="2" /><path d="M6.5 7.5v9M17.5 9.5c0 4-4.5 4-9 6.5" /></Icon>;
+export const Repo = (p: P) => <Icon {...p}><path d="M6 4.5h11.5v13H7.5A1.5 1.5 0 006 19M6 19a1.5 1.5 0 001.5 1.5h10V17.5M6 19V4.5" /></Icon>;
+export const Upload = (p: P) => <Icon {...p}><path d="M7 17.5a4.5 4.5 0 01-.6-9A6 6 0 0118 9.5a4 4 0 01-.5 8M12 12v8M9 15l3-3 3 3" /></Icon>;
+export const External = (p: P) => <Icon {...p}><path d="M14 5h5v5M19 5l-8 8M17 14v4a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 015 18V8.5A1.5 1.5 0 016.5 7H10" /></Icon>;

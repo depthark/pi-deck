@@ -5,6 +5,7 @@ import { ago, folder } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import { useStore } from "../lib/store.ts";
 import { Bell, Plus, Search } from "./Icons.tsx";
+import { type Choice, choiceReady, RepoPicker, startLabel, toTarget } from "./Repo.tsx";
 import { Button, Empty, IconButton, Sheet } from "./ui.tsx";
 
 const STATUS_LABEL: Record<SessionStatus, string> = { idle: "", thinking: "Thinking", tool: "Running a tool", waiting: "Needs you", error: "Failed" };
@@ -130,9 +131,8 @@ export function SessionList({ activeKey }: { activeKey?: string }) {
 
 function NewSession({ onClose }: { onClose: () => void }) {
 	const recent = useStore((s) => s.recentCwds);
-	const workspace = useStore((s) => s.workspace);
 	const status = useStore((s) => s.status);
-	const [cwd, setCwd] = useState(recent[0] ?? workspace);
+	const [choice, setChoice] = useState<Choice | undefined>(() => (recent[0] ? { kind: "folder", path: recent[0], label: folder(recent[0]) } : undefined));
 	const [model, setModel] = useState("");
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState(false);
@@ -143,15 +143,16 @@ function NewSession({ onClose }: { onClose: () => void }) {
 
 	const models = status?.pi.models ?? [];
 	return (
-		<Sheet title="New session" onClose={onClose}>
+		<Sheet title="New session" onClose={onClose} wide>
 			<form
 				className="flex flex-col gap-4"
 				onSubmit={async (e) => {
 					e.preventDefault();
 					setBusy(true);
 					setError(undefined);
+					if (!choice) return;
 					try {
-						await createSession(cwd.trim(), model || undefined);
+						await createSession(toTarget(choice), model || undefined);
 						onClose();
 					} catch (err) {
 						setError((err as Error).message);
@@ -160,16 +161,9 @@ function NewSession({ onClose }: { onClose: () => void }) {
 				}}
 			>
 				<div className="flex flex-col gap-1.5">
-					<label htmlFor="new-cwd" className="text-[13px] font-medium text-muted">
-						Working folder
-					</label>
-					<input id="new-cwd" value={cwd} onChange={(e) => setCwd(e.target.value)} list="recent-cwds" spellCheck={false} className="min-h-11 rounded-xl border border-line bg-bg px-3 font-mono text-[15px] outline-none focus:border-brand" />
-					<datalist id="recent-cwds">
-						{[...new Set([...recent, workspace])].map((c) => (
-							<option key={c} value={c} />
-						))}
-					</datalist>
-					<p className="text-[13px] text-muted">pi reads the folder's AGENTS.md and runs its tools there.</p>
+					<span className="text-[13px] font-medium text-muted">Repository</span>
+					<RepoPicker value={choice} onChange={setChoice} />
+					<p className="text-[13px] text-muted">pi reads the folder's AGENTS.md and runs its tools there. GitLab projects are cloned into your workspace the first time.</p>
 				</div>
 				<div className="flex flex-col gap-1.5">
 					<label htmlFor="new-model" className="text-[13px] font-medium text-muted">
@@ -185,8 +179,8 @@ function NewSession({ onClose }: { onClose: () => void }) {
 					</select>
 				</div>
 				{error && <p role="alert" className="text-bad">{error}</p>}
-				<Button kind="primary" type="submit" disabled={busy || !cwd.trim()}>
-					{busy ? "Starting…" : "Start session"}
+				<Button kind="primary" type="submit" disabled={busy || !choiceReady(choice)}>
+					{startLabel(choice, busy)}
 				</Button>
 			</form>
 		</Sheet>
