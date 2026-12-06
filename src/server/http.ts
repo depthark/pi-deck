@@ -224,7 +224,7 @@ export function buildRoutes(config: Config, version: string): void {
 	route("GET", "/api/img/:id", ({ res, params }) => {
 		const img = getImage(params[0]!);
 		if (!img) throw new HttpError(404, "Image expired. Reopen the session.");
-		res.writeHead(200, { "Content-Type": img.mime, "Cache-Control": "private, max-age=86400, immutable", "Content-Length": img.data.length });
+		res.writeHead(200, { "Content-Type": img.mime, "Cache-Control": "private, max-age=86400, immutable", "Content-Length": img.data.length, "Content-Disposition": "inline" });
 		res.end(img.data);
 		return undefined;
 	});
@@ -343,7 +343,12 @@ const MIME: Record<string, string> = {
 const compressed = new Map<string, { br: Buffer; raw: Buffer; mtime: number }>();
 
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): boolean {
-	let rel = decodeURIComponent(pathname);
+	let rel: string;
+	try {
+		rel = decodeURIComponent(pathname);
+	} catch {
+		return false; // malformed escape: answer 404
+	}
 	if (rel === "/" || !path.extname(rel)) rel = "/index.html"; // SPA fallback
 	const file = path.resolve(WEB_ROOT, "." + rel);
 	if (!file.startsWith(WEB_ROOT + path.sep)) return false;
@@ -413,7 +418,12 @@ export function createServer(config: Config, version: string): http.Server {
 				device = authenticate(req);
 				if (!device) throw new HttpError(401, "Not paired. Open pi-deck on the PC and add this device.");
 			}
-			const params = (r.re.exec(url.pathname) ?? []).slice(1).map((p) => decodeURIComponent(p));
+			let params: string[];
+			try {
+				params = (r.re.exec(url.pathname) ?? []).slice(1).map((p) => decodeURIComponent(p));
+			} catch {
+				throw new HttpError(400, "Malformed URL.");
+			}
 			const out = await r.h({ req, res, url, device, params });
 			if (!res.headersSent) send(res, 200, out);
 		} catch (e) {

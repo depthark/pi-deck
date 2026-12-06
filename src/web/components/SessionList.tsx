@@ -78,7 +78,7 @@ export function SessionList({ activeKey }: { activeKey?: string }) {
 						<Plus size={22} />
 					</IconButton>
 				</div>
-				<label className="flex items-center gap-2 rounded-xl bg-sunken px-3">
+				<label className="flex items-center gap-2 rounded-xl bg-sunken px-3 focus-within:ring-2 focus-within:ring-brand">
 					<Search size={17} className="text-faint" />
 					<span className="sr-only">Search sessions</span>
 					<input

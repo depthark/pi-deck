@@ -168,7 +168,7 @@ export function Composer({ sessionKey, busy, deck }: { sessionKey: string; busy:
 					</div>
 				)}
 				<div
-					className="flex items-end gap-1 rounded-[22px] border border-line bg-surface p-1 focus-within:border-brand"
+					className="flex items-end gap-1 rounded-[22px] border border-line bg-surface p-1 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30"
 					onDragOver={(e) => e.preventDefault()}
 					onDrop={(e) => {
 						e.preventDefault();

@@ -59,7 +59,7 @@ function GpuCard({ i }: { i: IntegrationStatus }) {
 				<div key={n} className="flex flex-col gap-2 px-4 py-3">
 					<div className="flex items-baseline justify-between gap-2">
 						<span className="font-medium">{g.name}</span>
-						<span className="text-[13px] text-muted tabular-nums">{g.util}% · {Math.round(g.watts)} W · {g.temp} °C</span>
+						<span className="text-[13px] text-muted tabular-nums">{g.util}% · {Math.round(g.watts)} W · {Math.round(g.temp)} °C</span>
 					</div>
 					<Bar value={g.vramUsed} max={g.vramTotal} />
 					<span className="text-[13px] text-muted tabular-nums">

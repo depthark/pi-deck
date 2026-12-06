@@ -16,7 +16,8 @@ export function storeImage(base64: string, mime: string): string {
 	const data = Buffer.from(base64, "base64");
 	const id = crypto.createHash("sha256").update(data).digest("base64url").slice(0, 32);
 	if (!images.has(id)) {
-		images.set(id, { mime: /^image\/[a-z0-9.+-]+$/i.test(mime) ? mime : "application/octet-stream", data });
+		// Raster formats only: an SVG served from this origin could carry script.
+		images.set(id, { mime: /^image\/(png|jpeg|webp|gif)$/i.test(mime) ? mime.toLowerCase() : "application/octet-stream", data });
 		imageBytes += data.length;
 		for (const [k, v] of images) {
 			if (imageBytes <= IMAGE_CACHE_BYTES) break;
