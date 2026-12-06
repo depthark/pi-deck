@@ -4,14 +4,15 @@ import { LIMITS } from "../../shared/protocol.ts";
 import { abortSession, sendPrompt } from "../lib/actions.ts";
 import { api } from "../lib/api.ts";
 import { dictate, dictationSupported, type PendingImage, readImage, recordingSupported, startRecording } from "../lib/media.ts";
+import { VoiceStrip } from "./Voice.tsx";
 import { usePrefs } from "../lib/prefs.ts";
 import { toast, useStore } from "../lib/store.ts";
-import { Clip, Close, Mic, Send, Stop, Wave } from "./Icons.tsx";
+import { Clip, Close, Mic, Send, Stop } from "./Icons.tsx";
 import { IconButton } from "./ui.tsx";
 
 const DRAFT_KEY = (k: string) => `pi-deck:draft:${k}`;
 
-export function Composer({ sessionKey, busy, deck, footer }: { sessionKey: string; busy: boolean; deck: boolean; footer?: ReactNode }) {
+export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKey: string; busy: boolean; deck: boolean; footer?: ReactNode; status?: ReactNode }) {
 	const sttOn = useStore((s) => s.status?.features.stt ?? false);
 	const { dictationLang } = usePrefs();
 	const [text, setText] = useState(() => {
@@ -25,7 +26,7 @@ export function Composer({ sessionKey, busy, deck, footer }: { sessionKey: strin
 	const [sending, setSending] = useState(false);
 	const [steer, setSteer] = useState(false);
 	const [listening, setListening] = useState<(() => void) | null>(null);
-	const [recording, setRecording] = useState<(() => Promise<Blob>) | null>(null);
+	const [recording, setRecording] = useState<{ stop: () => Promise<Blob>; cancel: () => void; started: number } | null>(null);
 	const [transcribing, setTranscribing] = useState(false);
 	const [commands, setCommands] = useState<Command[] | null>(null);
 	const [pick, setPick] = useState(0);
@@ -90,44 +91,59 @@ export function Composer({ sessionKey, busy, deck, footer }: { sessionKey: strin
 		}
 	}
 
-	function toggleDictation() {
-		if (listening) return listening();
+	// One microphone button. With speech to text on the server (Whisper and friends) it records and
+	// transcribes: that works in every browser, including iPhone home-screen apps. Without it, the
+	// browser's own dictation types as you speak.
+	const canRecord = sttOn && recordingSupported();
+	const canDictate = dictationSupported();
+
+	function startDictation() {
 		base.current = text ? `${text.trimEnd()} ` : "";
 		const stop = dictate(
 			dictationLang,
 			(t) => setText(base.current + t),
-			(err) => {
+			(end) => {
 				setListening(null);
-				if (err) toast(err, "error");
+				if (end.error) toast(end.error, "error");
 			},
 		);
 		setListening(() => stop);
 	}
 
-	async function toggleRecording() {
-		if (recording) {
-			setRecording(null);
-			setTranscribing(true);
-			try {
-				const blob = await recording();
-				const r = await api.upload<{ text: string }>("/api/stt", blob, blob.type || "audio/webm");
-				if (r.text) setText((cur) => (cur ? `${cur.trimEnd()} ${r.text}` : r.text));
-				else toast("No speech was recognized.");
-			} catch (e) {
-				toast((e as Error).message, "error");
-			} finally {
-				setTranscribing(false);
-			}
-			return;
-		}
+	async function startVoice() {
 		try {
-			setRecording(() => null);
-			const stop = await startRecording();
-			setRecording(() => stop);
+			const r = await startRecording();
+			setRecording({ ...r, started: Date.now() });
 		} catch {
-			setRecording(null);
 			toast("Microphone access was refused. Allow it in the browser's site settings.", "error");
 		}
+	}
+
+	async function finishVoice() {
+		if (!recording) return;
+		const { stop } = recording;
+		setRecording(null);
+		setTranscribing(true);
+		try {
+			const blob = await stop();
+			if (blob.size < 1200) return toast("That was too short to transcribe.");
+			const r = await api.upload<{ text: string }>("/api/stt", blob, blob.type || "audio/webm");
+			if (r.text) {
+				setText((cur) => (cur ? `${cur.trimEnd()} ${r.text}` : r.text));
+				area.current?.focus();
+			} else toast("No speech was recognized.");
+		} catch (e) {
+			toast((e as Error).message, "error");
+		} finally {
+			setTranscribing(false);
+		}
+	}
+
+	function micPressed() {
+		if (listening) return listening();
+		if (recording) return void finishVoice();
+		if (canRecord) return void startVoice();
+		startDictation();
 	}
 
 	const canSend = (text.trim() || images.length) && !sending;
@@ -158,14 +174,13 @@ export function Composer({ sessionKey, busy, deck, footer }: { sessionKey: strin
 						))}
 					</div>
 				)}
-				{busy && (
-					<div className="mb-1.5 flex items-center gap-2 text-[13px] text-muted">
-						<span>Agent is working.</span>
-						<label className="inline-flex min-h-8 cursor-pointer items-center gap-1.5">
-							<input type="checkbox" checked={steer} onChange={(e) => setSteer(e.target.checked)} className="accent-[var(--brand)]" />
-							Interrupt with this message
-						</label>
-					</div>
+				{status}
+				{(recording || transcribing) && <VoiceStrip started={recording?.started} transcribing={transcribing} onCancel={() => (recording?.cancel(), setRecording(null))} onDone={() => void finishVoice()} />}
+				{busy && !!text.trim() && (
+					<label className="mb-1.5 inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-[13px] text-muted">
+						<input type="checkbox" checked={steer} onChange={(e) => setSteer(e.target.checked)} className="accent-[var(--brand)]" />
+						Interrupt the agent with this message (otherwise it waits until the agent is done)
+					</label>
 				)}
 				<div
 					className="flex items-end gap-1 rounded-[22px] border border-line bg-surface p-1 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30"
@@ -214,14 +229,9 @@ export function Composer({ sessionKey, busy, deck, footer }: { sessionKey: strin
 						}}
 						className="max-h-[33dvh] min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-[10px] text-[16px] leading-6 outline-none placeholder:text-faint"
 					/>
-					{dictationSupported() && (
-						<IconButton label={listening ? "Stop dictation" : "Dictate"} onClick={toggleDictation} active={!!listening}>
+					{(canRecord || canDictate) && (
+						<IconButton label={listening ? "Stop dictation" : recording ? "Stop and transcribe" : canRecord ? "Speak a message" : "Dictate"} onClick={micPressed} active={!!listening || !!recording} disabled={transcribing}>
 							<Mic />
-						</IconButton>
-					)}
-					{sttOn && recordingSupported() && (
-						<IconButton label={recording ? "Stop and transcribe" : "Record a voice message"} onClick={() => void toggleRecording()} active={!!recording} disabled={transcribing}>
-							<Wave />
 						</IconButton>
 					)}
 					{busy && !canSend ? (

@@ -41,27 +41,46 @@ type Recognition = {
 
 export const dictationSupported = () => "webkitSpeechRecognition" in window || "SpeechRecognition" in window;
 
-/** Starts dictation; `onText` gets the full transcript so far. Returns a stop function. */
-export function dictate(lang: string, onText: (text: string, final: boolean) => void, onEnd: (error?: string) => void): () => void {
+/** Safari on iPhone and iPad repeats earlier words in continuous mode; it gets one utterance. */
+const touchWebKit = () => !("SpeechRecognition" in window) && /AppleWebKit/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+
+/** Why dictation ended, when it was not the person stopping it. `unavailable` means the browser
+ *  has no speech service here (iOS home-screen apps, some Chromium builds): record instead. */
+export type DictationEnd = { error?: string; unavailable?: boolean };
+
+/** Starts dictation; `onText` gets the whole transcript so far. Returns a stop function. */
+export function dictate(lang: string, onText: (text: string) => void, onEnd: (end: DictationEnd) => void): () => void {
 	const Ctor = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 	const rec: Recognition = new Ctor();
 	rec.lang = lang;
 	rec.interimResults = true;
-	rec.continuous = true;
-	let finalText = "";
-	rec.onresult = (e: any) => {
-		let interim = "";
-		for (let i = e.resultIndex; i < e.results.length; i++) {
-			const r = e.results[i];
-			if (r.isFinal) finalText += r[0].transcript;
-			else interim += r[0].transcript;
-		}
-		onText((finalText + interim).trim(), !interim);
+	rec.continuous = !touchWebKit();
+	let ended = false;
+	const end = (e: DictationEnd) => {
+		if (ended) return;
+		ended = true;
+		onEnd(e);
 	};
-	rec.onerror = (e: any) =>
-		onEnd(e?.error === "not-allowed" ? "Microphone access was refused. Allow it in the browser's site settings." : e?.error === "no-speech" ? undefined : `Dictation stopped: ${e?.error ?? "unknown error"}`);
-	rec.onend = () => onEnd();
-	rec.start();
+	rec.onresult = (e: any) => {
+		// Rebuilt from every result each time: browsers differ in what resultIndex covers, and
+		// appending per event repeated words.
+		let text = "";
+		for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+		onText(text.replace(/\s+/g, " ").trim());
+	};
+	rec.onerror = (e: any) => {
+		const code = String(e?.error ?? "");
+		if (code === "no-speech" || code === "aborted") return end({});
+		if (code === "not-allowed") return end({ error: "Microphone access was refused. Allow it in the browser's site settings." });
+		if (code === "service-not-allowed" || code === "network" || code === "language-not-supported") return end({ unavailable: true, error: "This browser cannot dictate here." });
+		end({ error: `Dictation stopped: ${code || "unknown error"}` });
+	};
+	rec.onend = () => end({});
+	try {
+		rec.start();
+	} catch {
+		setTimeout(() => end({ unavailable: true, error: "This browser cannot dictate here." }));
+	}
 	return () => rec.stop();
 }
 
@@ -69,19 +88,30 @@ export function dictate(lang: string, onText: (text: string, final: boolean) => 
 
 export const recordingSupported = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
-export async function startRecording(): Promise<() => Promise<Blob>> {
-	const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+/** Records from the microphone until stopped (the recording) or cancelled (nothing kept). */
+export async function startRecording(): Promise<{ stop: () => Promise<Blob>; cancel: () => void }> {
+	const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
 	const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
 	const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
 	const chunks: Blob[] = [];
+	const release = () => stream.getTracks().forEach((t) => t.stop());
 	rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-	rec.start();
-	return () =>
-		new Promise<Blob>((resolve) => {
-			rec.onstop = () => {
-				stream.getTracks().forEach((t) => t.stop());
-				resolve(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
-			};
-			rec.stop();
-		});
+	// Chunks every second: Safari otherwise hands over nothing when stopped early.
+	rec.start(1000);
+	return {
+		stop: () =>
+			new Promise<Blob>((resolve) => {
+				rec.onstop = () => {
+					release();
+					resolve(new Blob(chunks, { type: rec.mimeType || type || "audio/webm" }));
+				};
+				rec.stop();
+			}),
+		cancel: () => {
+			rec.onstop = release;
+			if (rec.state !== "inactive") rec.stop();
+			else release();
+			chunks.length = 0;
+		},
+	};
 }

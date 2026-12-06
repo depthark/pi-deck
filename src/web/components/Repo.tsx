@@ -7,7 +7,8 @@ import { api } from "../lib/api.ts";
 import { folder } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import { toast, useStore } from "../lib/store.ts";
-import { Branch, Check, Copy, External, Folder, Plus, Repo, Search, Upload } from "./Icons.tsx";
+import { ChangesSheet } from "./Activity.tsx";
+import { Branch, Check, Copy, Diff, External, Folder, Plus, Repo, Search, Upload } from "./Icons.tsx";
 import { Button, Row, Section, Segmented, Sheet } from "./ui.tsx";
 
 export type Choice = SessionTarget & { label: string; cloned?: boolean };
@@ -212,7 +213,7 @@ const chip = "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full p
 /** Under the composer: repository, branch, sync state and publishing. */
 export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: string; deck: boolean; busy: boolean; empty: boolean; model?: string }) {
 	const [repo, setRepo] = useState<RepoInfo | null>(null);
-	const [sheet, setSheet] = useState<"repo" | "branch" | "publish" | null>(null);
+	const [sheet, setSheet] = useState<"repo" | "branch" | "publish" | "changes" | null>(null);
 	const linked = connectedForges(useForges());
 
 	const refresh = () =>
@@ -253,7 +254,12 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 						{sync && <span className="tabular-nums text-faint">{sync}</span>}
 					</button>
 				)}
-				{!!repo.changes && <span className={`${chip} text-faint`}>{repo.changes} changed</span>}
+				{!!repo.changes && (
+					<button type="button" onClick={() => setSheet("changes")} className={`${chip} hover:bg-sunken hover:text-fg`} title="Show what changed">
+						<Diff size={15} />
+						<span className="tabular-nums">{repo.changes} changed</span>
+					</button>
+				)}
 				{repo.remote?.web ? (
 					<a href={repo.remote.web} target="_blank" rel="noreferrer" className={`${chip} hover:bg-sunken hover:text-fg`} title={repo.remote.url}>
 						<External size={15} />
@@ -269,6 +275,7 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 				)}
 			</div>
 			{sheet === "repo" && <ChangeRepo sessionKey={sessionKey} model={model} onClose={() => setSheet(null)} />}
+			{sheet === "changes" && <ChangesSheet sessionKey={sessionKey} onClose={() => setSheet(null)} />}
 			{sheet === "branch" && repo.git && <BranchSheet sessionKey={sessionKey} onClose={() => setSheet(null)} onDone={setRepo} />}
 			{sheet === "publish" && <PublishSheet sessionKey={sessionKey} defaultName={repo.name} onClose={() => setSheet(null)} onDone={setRepo} />}
 		</>

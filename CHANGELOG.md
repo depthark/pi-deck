@@ -9,6 +9,22 @@
   base64 PNGs in tool output are shown, also with the tool card closed.
 - Pin, rename and color sessions (⋯ in the list and in the chat header); pinned sessions on top.
 - No notification (inbox or push) for a session you have open in a visible window.
+- Steps instead of tool cards: each tool call is one line in words ("Edited src/app.ts +4 −1",
+  "Ran npm test"), opened for a diff (edits and new files), a terminal view (commands) or the
+  output. Three or more in a row fold into a summary ("Read 3 files, ran 2 commands").
+- Sub-agents (tools such as `subagent` or `task`) show as cards with the task, live progress and
+  the agent's answer.
+- Background programs: what a finished tool call left running (a dev server, `nohup … &`,
+  `Start-Process`) is listed under Activity, with Stop. The header shows how many things run.
+- A working line above the composer: elapsed time and the step running now.
+- Changes: tap "N changed" under the chat for the files changed since the last commit, with
+  diffs, new files included.
+- Voice input: one microphone button. With speech to text on the server it records (cancel or
+  done, with a timer) and transcribes, which also works in iPhone home-screen apps; otherwise the
+  browser dictates. Fixed: browser dictation repeated words.
+- Ctrl/⌘ K jumps to any session. The list shows who is working, waiting or failed, and a dot for
+  sessions that changed since you last opened them.
+- Fixed: sheets opened from the composer were clipped on wide screens.
 - Fixed: a sideways scrollbar while scrolling back through a long chat.
 - Fixed: a push that went through was reported as failed when git for Windows exited 1.
 

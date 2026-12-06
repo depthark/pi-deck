@@ -1,4 +1,5 @@
 // Small shared controls. Hit areas are at least 44 px on touch screens.
+import { createPortal } from "react-dom";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Close } from "./Icons.tsx";
 
@@ -62,7 +63,9 @@ export function Sheet({ title, onClose, children, wide }: { title: string; onClo
 			prev?.focus();
 		};
 	}, [onClose]);
-	return (
+	// Through a portal: a parent with backdrop-filter (the blurred composer and header) would
+	// otherwise become the containing block of this fixed overlay and clip it.
+	return createPortal(
 		<div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`sheet-in w-full ${wide ? "md:max-w-2xl" : "md:max-w-md"} max-h-[88dvh] overflow-y-auto rounded-t-[20px] md:rounded-[20px] bg-surface shadow-[var(--shadow)] safe-bottom`}>
 				<div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-surface px-5 pt-4 pb-2">
@@ -73,7 +76,8 @@ export function Sheet({ title, onClose, children, wide }: { title: string; onClo
 				</div>
 				<div className="px-5 pb-5">{children}</div>
 			</div>
-		</div>
+		</div>,
+		document.body,
 	);
 }
 

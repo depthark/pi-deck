@@ -107,6 +107,15 @@ export interface SessionSnapshot {
 	items: ChatItem[];
 	approvals: Approval[];
 	dialogs: Dialog[];
+	/** Programs the agent left running (pi-deck sessions only). */
+	processes?: BackgroundProcess[];
+}
+
+/** A program a finished tool call left running: a dev server, a watcher, `nohup … &`. */
+export interface BackgroundProcess {
+	pid: number;
+	command: string;
+	started: number;
 }
 
 export type NotificationKind = "done" | "waiting" | "error" | "info";
@@ -248,7 +257,8 @@ export type ServerEvent =
 	| { t: "dialog_done"; id: string; sessionKey: string }
 	| { t: "notification"; notification: DeckNotification }
 	| { t: "integrations"; integrations: IntegrationStatus[] }
-	| { t: "reset"; key: string };
+	| { t: "reset"; key: string }
+	| { t: "processes"; key: string; processes: BackgroundProcess[] };
 
 /** Client → server over the WebSocket. Everything that changes state goes through REST instead. */
 export type ClientEvent =

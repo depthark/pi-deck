@@ -12,7 +12,16 @@ import { Button, Empty, IconButton, Sheet } from "./ui.tsx";
 const STATUS_LABEL: Record<SessionStatus, string> = { idle: "", thinking: "Thinking", tool: "Running a tool", waiting: "Needs you", error: "Failed" };
 const STATUS_COLOR: Record<SessionStatus, string> = { idle: "", thinking: "text-brand", tool: "text-brand", waiting: "text-warn", error: "text-bad" };
 
-const SessionRow = memo(function SessionRow({ s, active, onMenu }: { s: SessionSummary; active: boolean; onMenu: (key: string) => void }) {
+/** Working, waiting for you or failed: a dot in the row; a changed session you have not opened: a filled one. */
+function StateDot({ s, unseen }: { s: SessionSummary; unseen: boolean }) {
+	if (s.status === "thinking" || s.status === "tool") return <span className="spinner h-3 w-3 flex-none self-center border-[1.5px] text-brand" role="img" aria-label="Working" />;
+	if (s.status === "waiting") return <span className="h-2.5 w-2.5 flex-none self-center rounded-full bg-warn" role="img" aria-label="Needs you" />;
+	if (s.status === "error") return <span className="h-2.5 w-2.5 flex-none self-center rounded-full bg-bad" role="img" aria-label="Failed" />;
+	if (unseen) return <span className="h-2.5 w-2.5 flex-none self-center rounded-full bg-brand" role="img" aria-label="New activity" />;
+	return null;
+}
+
+const SessionRow = memo(function SessionRow({ s, active, onMenu, unseen }: { s: SessionSummary; active: boolean; onMenu: (key: string) => void; unseen: boolean }) {
 	const busy = s.status !== "idle";
 	return (
 		<li className={`group relative flex items-stretch rounded-xl ${active ? "bg-brand-soft" : "hover:bg-sunken"}`}>
@@ -28,8 +37,9 @@ const SessionRow = memo(function SessionRow({ s, active, onMenu }: { s: SessionS
 				className="flex min-h-[60px] min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-xl py-2 pr-1 pl-3"
 			>
 				<div className="flex items-baseline gap-2">
+					<StateDot s={s} unseen={unseen && !active} />
 					{s.pinned && <Pin size={13} className="flex-none self-center text-faint" aria-label="Pinned" />}
-					<span className={`min-w-0 flex-1 truncate ${active ? "font-semibold" : "font-medium"}`}>{s.title}</span>
+					<span className={`min-w-0 flex-1 truncate ${active || unseen ? "font-semibold" : "font-medium"}`}>{s.title}</span>
 					<span className="flex-none text-[12px] text-faint tabular-nums">{ago(s.modified)}</span>
 				</div>
 				<div className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -60,8 +70,10 @@ export function SessionList({ activeKey }: { activeKey?: string }) {
 	const [showOld, setShowOld] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const [menuKey, setMenuKey] = useState<string>();
+	const seen = useStore((s) => s.seen);
 	const menuFor = menuKey ? sessions[menuKey] ?? results?.find((r) => r.key === menuKey) : undefined;
-	const row = (s: SessionSummary) => <SessionRow key={s.key} s={s} active={s.key === activeKey} onMenu={setMenuKey} />;
+	// Sessions never opened on this device are not "unseen": only changes after a first look count.
+	const row = (s: SessionSummary) => <SessionRow key={s.key} s={s} active={s.key === activeKey} onMenu={setMenuKey} unseen={seen[s.key] !== undefined && s.modified > seen[s.key]!} />;
 
 	useEffect(() => {
 		if (!q.trim()) return setResults(null);

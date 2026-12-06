@@ -5,10 +5,12 @@ import { folder, toolSummary } from "../lib/format.ts";
 import { line, type Mood } from "../lib/persona.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { back } from "../lib/router.ts";
+import { markSeen } from "../lib/seen.ts";
 import { watch } from "../lib/socket.ts";
 import { useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
-import { Back, Bell, BellOff, More } from "./Icons.tsx";
+import { ActivitySheet, useActivityCount, WorkingLine } from "./Activity.tsx";
+import { Activity, Back, Bell, BellOff, More } from "./Icons.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
 import { ApprovalCard, DialogCard, MessageList } from "./Messages.tsx";
@@ -59,6 +61,13 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 	const { mood, seconds } = useMood(st);
 	const [seed] = useState(() => Math.floor(Math.random() * 100));
 	const [menu, setMenu] = useState(false);
+	const [activity, setActivity] = useState(false);
+	const activeCount = useActivityCount(sessionKey);
+
+	// Opening a session, and every change while it is open, counts as seen.
+	useEffect(() => {
+		if (summary?.modified) markSeen(sessionKey, summary.modified);
+	}, [sessionKey, summary?.modified]);
 
 	useEffect(() => {
 		watch([sessionKey]);
@@ -122,6 +131,18 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 						</IconButton>
 					)}
 					{summary && (
+						<div className="relative">
+							<IconButton label={activeCount ? `Activity, ${activeCount} running` : "Activity"} onClick={() => setActivity(true)} active={activeCount > 0}>
+								<Activity />
+							</IconButton>
+							{activeCount > 0 && (
+								<span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-brand-fg tabular-nums">
+									{activeCount}
+								</span>
+							)}
+						</div>
+					)}
+					{summary && (
 						<IconButton label="Name, pin and color" onClick={() => setMenu(true)}>
 							<More />
 						</IconButton>
@@ -129,6 +150,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 				</div>
 			</header>
 			{menu && summary && <SessionMenu s={summary} onClose={() => setMenu(false)} />}
+			{activity && <ActivitySheet sessionKey={sessionKey} onClose={() => setActivity(false)} />}
 
 			{view?.error && !items.length ? (
 				<Empty title="Could not open this session" action={<Button onClick={() => void loadSession(sessionKey)}>Try again</Button>}>
@@ -161,6 +183,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					sessionKey={sessionKey}
 					busy={busy}
 					deck={deck}
+					status={<WorkingLine items={items} busy={busy} waiting={st === "waiting"} />}
 					footer={<RepoBar sessionKey={sessionKey} deck={deck} busy={busy} empty={!items.some((i) => i.kind === "user" || i.kind === "assistant")} model={model} />}
 				/>
 			) : summary ? (

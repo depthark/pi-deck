@@ -131,5 +131,8 @@ function handle(e: ServerEvent): void {
 		case "reset":
 			void loadSession(e.key, true);
 			break;
+		case "processes":
+			updateView(e.key, () => ({ processes: e.processes }));
+			break;
 	}
 }

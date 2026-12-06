@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import type {
 	Approval,
+	BackgroundProcess,
 	ChatItem,
 	DeckNotification,
 	Dialog,
@@ -20,6 +21,8 @@ export interface SessionView {
 	state?: SessionState;
 	approvals: Approval[];
 	dialogs: Dialog[];
+	/** Programs the agent left running in this session. */
+	processes: BackgroundProcess[];
 	loading: boolean;
 	error?: string;
 }
@@ -45,6 +48,8 @@ export interface AppState {
 	integrations: IntegrationStatus[];
 	settings?: Settings;
 	forges: Partial<Record<ForgeId, ForgeStatus>>;
+	/** Last change of each session this device has seen (lib/seen.ts). */
+	seen: Record<string, number>;
 	toast?: { id: number; text: string; kind: "info" | "error" };
 }
 
@@ -57,6 +62,7 @@ let state: AppState = {
 	sessionsLoaded: false,
 	recentCwds: [],
 	forges: {},
+	seen: {},
 	workspace: "",
 	views: {},
 	notifications: [],
@@ -89,7 +95,7 @@ export function useStore<T>(selector: (s: AppState) => T): T {
 
 export function updateView(key: string, fn: (v: SessionView) => Partial<SessionView>): void {
 	setState((s) => {
-		const v = s.views[key] ?? { items: [], approvals: [], dialogs: [], loading: false };
+		const v = s.views[key] ?? { items: [], approvals: [], dialogs: [], processes: [], loading: false };
 		return { views: { ...s.views, [key]: { ...v, ...fn(v) } } };
 	});
 }
@@ -97,7 +103,7 @@ export function updateView(key: string, fn: (v: SessionView) => Partial<SessionV
 export function applySnapshot(key: string, snap: SessionSnapshot): void {
 	setState((s) => ({
 		sessions: { ...s.sessions, [key]: snap.summary },
-		views: { ...s.views, [key]: { items: snap.items, state: snap.state, approvals: snap.approvals, dialogs: snap.dialogs, loading: false } },
+		views: { ...s.views, [key]: { items: snap.items, state: snap.state, approvals: snap.approvals, dialogs: snap.dialogs, processes: snap.processes ?? [], loading: false } },
 	}));
 }
 

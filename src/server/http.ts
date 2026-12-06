@@ -24,6 +24,7 @@ import { type Config, type Device, loadState, saveState, settings } from "./conf
 import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
 import { setMeta } from "./meta.ts";
+import { stop as stopProcess } from "./processes.ts";
 import { addSubscription, notify, pushCount, recent, removeSubscription, setViewing, vapidPublicKey } from "./notify.ts";
 import { piOverview } from "./pi.ts";
 import { getImage } from "./wire.ts";
@@ -165,6 +166,14 @@ export function buildRoutes(config: Config, version: string): void {
 		return { key };
 	});
 
+	// Stop a program the agent left running. Only processes pi-deck saw a tool call of this session start.
+	route("POST", "/api/sessions/:key/processes/:pid/stop", async ({ params }) => {
+		const pid = Number(params[1]);
+		if (!Number.isInteger(pid) || pid <= 0) throw new HttpError(400, "Unknown process.");
+		if (!(await stopProcess(params[0]!, pid))) throw new HttpError(404, "That process is not running any more.");
+		return { ok: true };
+	});
+
 	// A name of your own (empty: automatic again), pinned or not, a color or null.
 	route("POST", "/api/sessions/:key/meta", async ({ req, params }) => {
 		const b = await json(req, 4096);
@@ -255,6 +264,12 @@ export function buildRoutes(config: Config, version: string): void {
 		const info = await git.repoInfo(sessionCwd(params[0]!));
 		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
 		return git.branches(info.root);
+	});
+
+	route("GET", "/api/sessions/:key/changes", async ({ params }) => {
+		const info = await git.repoInfo(sessionCwd(params[0]!));
+		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
+		return git.changes(info.root);
 	});
 
 	route("POST", "/api/sessions/:key/branch", async ({ req, params }) => {

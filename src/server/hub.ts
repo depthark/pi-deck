@@ -10,6 +10,7 @@ import { emit } from "./bus.ts";
 import { type Config, loadState, saveState, settings } from "./config.ts";
 import { averagePower } from "./integrations.ts";
 import { decorate } from "./meta.ts";
+import * as processes from "./processes.ts";
 import { notify } from "./notify.ts";
 import { modelRuntime, resourceLoader, settingsFor } from "./pi.ts";
 import { clip, DENIED, ItemList, mediaOf, textOf, titleOf } from "./wire.ts";
@@ -54,6 +55,7 @@ let config: Config;
 
 export function initHub(c: Config): void {
 	config = c;
+	processes.initProcesses((key, list) => emit({ t: "processes", key, processes: list }));
 	setInterval(() => {
 		const now = Date.now();
 		for (const l of live.values()) {
@@ -280,6 +282,7 @@ export function snapshot(key: string): SessionSnapshot | undefined {
 		items: l.list.items,
 		approvals: [...l.approvals.values()].map((p) => p.data),
 		dialogs: [...l.dialogs.values()].map((p) => p.data),
+		processes: processes.list(key),
 	};
 }
 
@@ -382,6 +385,7 @@ function handle(l: Live, ev: any): void {
 
 		case "tool_execution_start": {
 			l.toolStart.set(ev.toolCallId, Date.now());
+			processes.toolStarted(ev.toolCallId, l.key, typeof ev.args?.command === "string" ? ev.args.command : "");
 			const prev = l.list.get(ev.toolCallId);
 			const item: ChatItem = {
 				kind: "tool",
@@ -409,6 +413,7 @@ function handle(l: Live, ev: any): void {
 
 		case "tool_execution_end": {
 			flushToolOutput(l);
+			processes.toolEnded(ev.toolCallId);
 			const started = l.toolStart.get(ev.toolCallId);
 			l.toolStart.delete(ev.toolCallId);
 			const prev = l.list.get(ev.toolCallId);

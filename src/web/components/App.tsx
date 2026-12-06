@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { navigate } from "../lib/router.ts";
 import type { Route } from "../lib/store.ts";
 import { useStore } from "../lib/store.ts";
@@ -10,6 +10,7 @@ import { SessionList } from "./SessionList.tsx";
 import { Settings } from "./Settings.tsx";
 import { Status } from "./Status.tsx";
 import { Mascot } from "./Mascot.tsx";
+import { QuickSwitch } from "./QuickSwitch.tsx";
 
 const TABS: { route: Route; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
 	{ route: { name: "list" }, label: "Sessions", icon: Chats },
@@ -97,6 +98,18 @@ export function App() {
 	const conn = useStore((s) => s.conn);
 	const toast = useStore((s) => s.toast);
 
+	const [quick, setQuick] = useState(false);
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+				e.preventDefault();
+				setQuick((v) => !v);
+			}
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, []);
+
 	if (auth === "checking") return <div className="flex h-full items-center justify-center"><Mascot mood="thinking" size={56} /></div>;
 	if (auth === "unpaired") return <Pair />;
 
@@ -123,6 +136,7 @@ export function App() {
 				</main>
 			</div>
 			{!inChat && <TabBar current={route.name} />}
+			{quick && <QuickSwitch onClose={() => setQuick(false)} />}
 			{toast && (
 				<div role={toast.kind === "error" ? "alert" : "status"} className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 md:bottom-6">
 					<p className={`pointer-events-auto max-w-md rounded-2xl px-4 py-2.5 text-[14px] shadow-[var(--shadow)] ${toast.kind === "error" ? "bg-bad text-white" : "bg-fg text-bg"}`}>{toast.text}</p>

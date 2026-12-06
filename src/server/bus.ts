@@ -28,6 +28,7 @@ export function keyOf(e: ServerEvent): string | undefined {
 		case "delta":
 		case "tool_output":
 		case "reset":
+		case "processes":
 			return e.key;
 		case "approval":
 			return e.approval.sessionKey;

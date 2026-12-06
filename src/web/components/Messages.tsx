@@ -4,7 +4,9 @@ import { answerApproval, answerDialog } from "../lib/actions.ts";
 import { cost, duration, tokens, toolSummary } from "../lib/format.ts";
 import { highlightIn, renderMarkdown } from "../lib/markdown.ts";
 import { usePrefs } from "../lib/prefs.ts";
-import { Check, Chevron, Close, Copy, Terminal } from "./Icons.tsx";
+import { isAgentTool } from "../lib/tools.ts";
+import { Check, Chevron, Close, Copy } from "./Icons.tsx";
+import { AgentCard, Gallery, StepGroup, StepRow, type ToolItem } from "./Steps.tsx";
 import { Button } from "./ui.tsx";
 
 function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
@@ -14,20 +16,6 @@ function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
 		if (!streaming && ref.current) highlightIn(ref.current);
 	}, [html, streaming]);
 	return <div ref={ref} className={`md ${streaming ? "caret" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
-}
-
-/** Pictures in a message: tap one to open it full size. */
-function Gallery({ images, alt, className = "" }: { images: string[]; alt: string; className?: string }) {
-	if (!images.length) return null;
-	return (
-		<div className={`flex flex-wrap gap-2 ${className}`}>
-			{images.map((src) => (
-				<a key={src} href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-line bg-sunken">
-					<img src={src} alt={alt} loading="lazy" decoding="async" className="block max-h-80 w-auto max-w-full object-contain" />
-				</a>
-			))}
-		</div>
-	);
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -109,38 +97,6 @@ const AssistantMessage = memo(function AssistantMessage({ item }: { item: Extrac
 	);
 });
 
-const TOOL_STATE: Record<string, string> = { running: "Running", done: "", error: "Failed", blocked: "Denied" };
-
-const ToolCard = memo(function ToolCard({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
-	const [open, setOpen] = useState(false);
-	const summary = toolSummary(item.name, item.args);
-	const tone = item.status === "error" || item.status === "blocked" ? "text-bad" : item.status === "running" ? "text-brand" : "text-muted";
-	return (
-		<div className="msg rounded-xl border border-line">
-			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left">
-				<Terminal size={16} className={`flex-none ${tone}`} />
-				<span className="flex-none font-mono text-[13px] font-medium">{item.name}</span>
-				<span className="min-w-0 flex-1 truncate font-mono text-[13px] text-muted">{summary !== item.name ? summary : ""}</span>
-				<span className={`flex-none text-[12px] tabular-nums ${tone}`}>{TOOL_STATE[item.status] || (item.durationMs !== undefined ? duration(item.durationMs) : "")}</span>
-				<Chevron size={15} className={`flex-none text-faint transition-transform ${open ? "" : "-rotate-90"}`} />
-			</button>
-			{/* Screenshots and pictures stay visible with the card closed. */}
-			<Gallery images={item.images} alt={`From ${item.name}`} className="px-3 pb-3" />
-			{open && (
-				<div className="flex flex-col gap-2 border-t border-line px-3 py-2.5">
-					<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--code-bg)] p-2.5 font-mono text-[12.5px]">{JSON.stringify(item.args, null, 2)}</pre>
-					{item.output ? (
-						<pre className={`max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--code-bg)] p-2.5 font-mono text-[12.5px] ${item.status === "error" ? "text-bad" : ""}`}>{item.output}</pre>
-					) : (
-						<p className="text-[13px] text-muted">{item.status === "running" ? "Waiting for output…" : "No output."}</p>
-					)}
-					{item.truncated && <p className="text-[12px] text-faint">Long output shortened.</p>}
-				</div>
-			)}
-		</div>
-	);
-});
-
 function Notice({ item }: { item: Extract<ChatItem, { kind: "notice" }> }) {
 	return <p className={`msg text-center text-[13px] ${item.level === "error" ? "text-bad" : item.level === "warning" ? "text-warn" : "text-muted"}`}>{item.text}</p>;
 }
@@ -213,42 +169,18 @@ export function DialogCard({ d }: { d: Dialog }) {
 	);
 }
 
-type ToolItem = Extract<ChatItem, { kind: "tool" }>;
-
-/** Three or more tool calls in a row fold into one line; the newest stays visible while it runs. */
-function ToolGroup({ tools }: { tools: ToolItem[] }) {
-	const [open, setOpen] = useState(false);
-	const running = tools.some((t) => t.status === "running");
-	const failed = tools.filter((t) => t.status === "error" || t.status === "blocked").length;
-	const ms = tools.reduce((a, t) => a + (t.durationMs ?? 0), 0);
-	const names = [...new Set(tools.map((t) => t.name))].slice(0, 4).join(", ");
-	return (
-		<div className="flex flex-col gap-2">
-			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-left text-[13px] text-muted hover:text-fg">
-				<Terminal size={16} className={`flex-none ${running ? "text-brand" : ""}`} />
-				<span className="flex-none font-medium">{tools.length} tool calls</span>
-				<span className="min-w-0 flex-1 truncate font-mono">{names}</span>
-				{failed > 0 && <span className="flex-none text-bad">{failed} failed</span>}
-				{ms > 0 && <span className="flex-none tabular-nums">{duration(ms)}</span>}
-				<Chevron size={15} className={`flex-none text-faint transition-transform ${open ? "" : "-rotate-90"}`} />
-			</button>
-			{open ? tools.map((t) => <ToolCard key={t.id} item={t} />) : running ? <ToolCard item={tools[tools.length - 1]!} /> : <Gallery images={tools.flatMap((t) => t.images)} alt="From a tool" />}
-		</div>
-	);
-}
-
+/** Steps in a row stay together; agent tools stand alone (they are cards, not steps). */
 function group(items: ChatItem[]): (ChatItem | ToolItem[])[] {
 	const out: (ChatItem | ToolItem[])[] = [];
 	let run: ToolItem[] = [];
 	const flush = () => {
-		if (run.length >= 3) out.push(run);
-		else out.push(...run);
+		if (run.length) out.push(run);
 		run = [];
 	};
 	for (const it of items) {
 		// Empty assistant turns between tool calls (only tool-call blocks) do not break a run.
-		if (it.kind === "assistant" && !it.streaming && !it.error && !it.blocks.some((b) => b.type !== "toolCall" && b.text.trim())) continue;
-		if (it.kind === "tool") run.push(it);
+		if (it.kind === "assistant" && !it.streaming && !it.error && !it.images?.length && !it.blocks.some((b) => b.type !== "toolCall" && b.text.trim())) continue;
+		if (it.kind === "tool" && !isAgentTool(it.name)) run.push(it);
 		else {
 			flush();
 			out.push(it);
@@ -283,13 +215,21 @@ export function MessageList({ items, footer }: { items: ChatItem[]; footer?: Rea
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-5 md:px-6">
 				{group(items).map((item) =>
 					Array.isArray(item) ? (
-						<ToolGroup key={item[0]!.id} tools={item} />
+						item.length >= 3 ? (
+							<StepGroup key={item[0]!.id} tools={item} />
+						) : (
+							<div key={item[0]!.id} className="flex flex-col">
+								{item.map((t) => (
+									<StepRow key={t.id} item={t} />
+								))}
+							</div>
+						)
 					) : item.kind === "user" ? (
 						<UserMessage key={item.id} item={item} />
 					) : item.kind === "assistant" ? (
 						<AssistantMessage key={item.id} item={item} />
 					) : item.kind === "tool" ? (
-						<ToolCard key={item.id} item={item} />
+						<AgentCard key={item.id} item={item} />
 					) : (
 						<Notice key={item.id} item={item} />
 					),

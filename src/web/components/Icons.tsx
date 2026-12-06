@@ -38,4 +38,12 @@ export const Repo = (p: P) => <Icon {...p}><path d="M6 4.5h11.5v13H7.5A1.5 1.5 0
 export const Upload = (p: P) => <Icon {...p}><path d="M7 17.5a4.5 4.5 0 01-.6-9A6 6 0 0118 9.5a4 4 0 01-.5 8M12 12v8M9 15l3-3 3 3" /></Icon>;
 export const Pin = (p: P) => <Icon {...p}><path d="M9 4.5h6M10 4.5v5.5l-3.5 4h11L14 10V4.5M12 14v6" /></Icon>;
 export const More = (p: P) => <Icon {...p}><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none" /></Icon>;
+export const FileText = (p: P) => <Icon {...p}><path d="M14 3.5H7.5A1.5 1.5 0 006 5v14a1.5 1.5 0 001.5 1.5h9A1.5 1.5 0 0018 19V7.5zM14 3.5V7.5h4M9 12h6M9 15.5h6" /></Icon>;
+export const Pencil = (p: P) => <Icon {...p}><path d="M15.5 5.5l3 3M4.5 19.5l1-4L16 5a2.1 2.1 0 013 3L8.5 18.5z" /></Icon>;
+export const FilePlus = (p: P) => <Icon {...p}><path d="M14 3.5H7.5A1.5 1.5 0 006 5v14a1.5 1.5 0 001.5 1.5h9A1.5 1.5 0 0018 19V7.5zM14 3.5V7.5h4M12 11v6M9 14h6" /></Icon>;
+export const Globe = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.3 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.3-3.5-8.5s1-5.9 3.5-8.5z" /></Icon>;
+export const Agent = (p: P) => <Icon {...p}><path d="M12 3.5l1.7 4.3 4.3 1.7-4.3 1.7L12 15.5l-1.7-4.3L6 9.5l4.3-1.7zM18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></Icon>;
+export const Activity = (p: P) => <Icon {...p}><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 10l2.5 2L8 14M12.5 14H16" /></Icon>;
+export const Diff = (p: P) => <Icon {...p}><path d="M8 4v8M4 8h8M5 18h7M17 4v16M14 17l3 3 3-3" /></Icon>;
+export const Keyboard = (p: P) => <Icon {...p}><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7.5 14h9" /></Icon>;
 export const External = (p: P) => <Icon {...p}><path d="M14 5h5v5M19 5l-8 8M17 14v4a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 015 18V8.5A1.5 1.5 0 016.5 7H10" /></Icon>;

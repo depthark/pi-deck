@@ -187,7 +187,9 @@ export async function transcribe(audio: Buffer, mime: string): Promise<string> {
 	}
 	if (!res.ok) throw new Error(`Speech to text failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
 	const j: any = await res.json().catch(() => ({}));
-	return String(j.text ?? "").trim();
+	// OpenAI-style servers answer { text }; some wrappers nest it ({ text: { text, language } }).
+	const text = typeof j.text === "string" ? j.text : typeof j.text?.text === "string" ? j.text.text : "";
+	return text.trim();
 }
 
 // ---------------------------------------------------------------- actions
