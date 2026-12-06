@@ -17,9 +17,16 @@ access to a terminal on that machine.
 | Secrets on disk | `state.json`, `config.json`, `cli-token` and the notification history are written owner-only. Voice recordings are never written. |
 | GitHub and GitLab access | OAuth with PKCE and a one-time `state` (10 minutes). Tokens (and the GitHub client secret) stay in `state.json`; git gets them through a credential helper that answers only the local CLI and only for the connected host, so they never appear in the agent's environment, remote URLs or the browser. Clone URLs must be on that host. **Disconnect** revokes the token. Note that the agent runs as you, so it can read anything you can, including `state.json`. |
 | Pictures named in output | A file path in a reply or tool output that points to an existing png, jpeg, webp or gif (15 MB at most) is read and shown in the chat. A paired device can already make the agent read any file, so this adds no access; other file types are never served. |
+| Background programs | The Activity sheet stops only processes pi-deck saw a tool call of that session start, by pid, after checking the start time again (pids are reused). It never kills by name or by a pid it did not track. |
+| Changes sheet | Shows `git diff` of the session's folder and the text of new files (200 kB each, symlinks not followed). It reads nothing a paired device could not already ask the agent to read. |
 | Agent tool use | Optional approvals: the agent waits for Allow / Deny before chosen tools. Off by default, like pi itself. |
 
 pi-deck does not sandbox the agent. A paired device can do whatever pi can do on that machine.
+
+## Audits
+
+Each release is checked for the threats above; findings and fixes are in
+[docs/audit.md](docs/audit.md). `npm audit` runs in CI and must report no vulnerabilities.
 
 ## Reporting
 

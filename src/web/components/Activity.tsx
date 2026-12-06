@@ -6,7 +6,7 @@ import type { BackgroundProcess, ChatItem } from "../../shared/protocol.ts";
 import { api } from "../lib/api.ts";
 import { ago, duration } from "../lib/format.ts";
 import { toast, useStore } from "../lib/store.ts";
-import { type DiffLine, describe, isAgentTool } from "../lib/tools.ts";
+import { type DiffLine, isAgentTool, stepOf } from "../lib/tools.ts";
 import { Agent, Terminal } from "./Icons.tsx";
 import { DiffView, type ToolItem } from "./Steps.tsx";
 import { Button, Sheet } from "./ui.tsx";
@@ -41,7 +41,7 @@ export function WorkingLine({ items, busy, waiting }: { items: ChatItem[]; busy:
 	if (!busy) return null;
 	const start = runStart(items);
 	const tool = [...items].reverse().find((i): i is ToolItem => i.kind === "tool" && i.status === "running");
-	const step = tool && describe(tool.name, tool.args, true);
+	const step = tool && stepOf(tool);
 	return (
 		<div className="mb-1.5 flex min-h-8 items-center gap-2 text-[13px] text-muted" role="status">
 			<span className={`spinner flex-none ${waiting ? "text-warn" : "text-brand"}`} aria-hidden="true" />
@@ -94,7 +94,7 @@ export function ActivitySheet({ sessionKey, onClose }: { sessionKey: string; onC
 					<h3 className={heading}>Running now</h3>
 					{running.length ? (
 						running.map((t) => {
-							const s = describe(t.name, t.args, true);
+							const s = stepOf(t);
 							return (
 								<div key={t.id} className="flex min-h-11 items-center gap-2.5 rounded-xl bg-sunken px-3">
 									<span className="spinner flex-none text-brand" aria-hidden="true" />
@@ -116,7 +116,7 @@ export function ActivitySheet({ sessionKey, onClose }: { sessionKey: string; onC
 						{agents.map((t) => (
 							<div key={t.id} className="flex min-h-11 items-center gap-2.5 rounded-xl bg-sunken px-3">
 								{t.status === "running" ? <span className="spinner flex-none text-brand" aria-hidden="true" /> : <Agent size={17} className={`flex-none ${t.status === "done" ? "text-faint" : "text-bad"}`} />}
-								<span className="min-w-0 flex-1 truncate">{describe(t.name, t.args, false).target || t.name}</span>
+								<span className="min-w-0 flex-1 truncate">{stepOf(t).target || t.name}</span>
 								<span className="flex-none text-[12px] text-faint tabular-nums">{t.status === "running" ? clockOf(now - t.ts) : t.durationMs !== undefined ? duration(t.durationMs) : t.status}</span>
 							</div>
 						))}

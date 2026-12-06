@@ -92,6 +92,7 @@ function fileImage(raw: string, cwd: string | undefined): string | undefined {
 	if (hit && hit.mtime === st.mtimeMs && hit.size === st.size && getImage(hit.url.slice(9))) return hit.url;
 	try {
 		const url = storeImage(fs.readFileSync(abs).toString("base64"), MIME[path.extname(abs).toLowerCase()] ?? "image/png");
+		if (byPath.size > 2000) byPath.clear(); // the image store drops old images anyway
 		byPath.set(abs, { mtime: st.mtimeMs, size: st.size, url });
 		return url;
 	} catch {
@@ -106,8 +107,10 @@ export function mediaOf(content: Content | undefined, cwd?: string, text = textO
 		images.push(storeImage(b64, head === "/9j/" ? "image/jpeg" : "image/png"));
 		return "[image]";
 	}) : text;
+	let tries = 0;
 	for (const m of out.matchAll(IMAGE_PATH)) {
-		if (images.length >= MAX_SHOWN) break;
+		// A listing of thousands of image names must not mean thousands of stat calls.
+		if (images.length >= MAX_SHOWN || ++tries > 40) break;
 		const url = fileImage(m[0], cwd);
 		if (url) images.push(url);
 	}

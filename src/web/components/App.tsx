@@ -1,16 +1,18 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { navigate } from "../lib/router.ts";
 import type { Route } from "../lib/store.ts";
 import { useStore } from "../lib/store.ts";
 import { Chat } from "./Chat.tsx";
 import { Chats, Gear, Inbox as InboxIcon, Pulse } from "./Icons.tsx";
-import { Inbox } from "./Inbox.tsx";
 import { Pair } from "./Pair.tsx";
 import { SessionList } from "./SessionList.tsx";
-import { Settings } from "./Settings.tsx";
-import { Status } from "./Status.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { QuickSwitch } from "./QuickSwitch.tsx";
+
+// Screens away from the chat load on first use: the first paint needs only the list and the chat.
+const Inbox = lazy(() => import("./Inbox.tsx").then((m) => ({ default: m.Inbox })));
+const Settings = lazy(() => import("./Settings.tsx").then((m) => ({ default: m.Settings })));
+const Status = lazy(() => import("./Status.tsx").then((m) => ({ default: m.Status })));
 
 const TABS: { route: Route; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
 	{ route: { name: "list" }, label: "Sessions", icon: Chats },
@@ -67,7 +69,9 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
 			<header className="safe-top flex-none px-5 pt-3 pb-1 md:pt-5">
 				<h1 className="text-[28px] font-bold tracking-tight md:text-[22px]">{title}</h1>
 			</header>
-			<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">{children}</div>
+			<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+				<Suspense fallback={<p className="px-5 py-4 text-muted">Loading…</p>}>{children}</Suspense>
+			</div>
 		</div>
 	);
 }

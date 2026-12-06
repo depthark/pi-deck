@@ -184,7 +184,8 @@ export async function changes(root: string): Promise<{ files: Change[]; diff: st
 		if (diff.length > MAX_DIFF_CHARS) break;
 		try {
 			const abs = path.join(root, f.path);
-			const st = fs.statSync(abs);
+			// lstat: a symlink in the repository is not followed out of it.
+			const st = fs.lstatSync(abs);
 			if (!st.isFile() || st.size > 200_000) continue;
 			const text = fs.readFileSync(abs, "utf8");
 			if (text.includes("\0")) continue;

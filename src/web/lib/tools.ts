@@ -106,6 +106,16 @@ export function summarize(steps: Step[]): string {
 	return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** describe() for a chat item, computed once per item object: the list re-renders on every
+ *  streamed token, and an edit's counts come from a line diff. Items are replaced, never
+ *  mutated, so the object is the cache key. */
+const cache = new WeakMap<object, Step>();
+export function stepOf(item: { name: string; args: unknown; status: string }): Step {
+	let s = cache.get(item);
+	if (!s) cache.set(item, (s = describe(item.name, item.args, item.status === "running")));
+	return s;
+}
+
 // ---------------------------------------------------------------- diff
 
 export type DiffLine = { t: "same" | "add" | "del"; s: string };

@@ -5,7 +5,7 @@ import { memo, useMemo, useState } from "react";
 import type { ChatItem } from "../../shared/protocol.ts";
 import { duration } from "../lib/format.ts";
 import { renderMarkdown } from "../lib/markdown.ts";
-import { type DiffLine, describe, diffLines, edits, plain, type Step, type StepKind, summarize } from "../lib/tools.ts";
+import { type DiffLine, diffLines, edits, plain, type Step, type StepKind, stepOf, summarize } from "../lib/tools.ts";
 import { Agent, Chevron, FilePlus, FileText, Globe, Pencil, Search, Terminal, Bolt } from "./Icons.tsx";
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>;
@@ -142,7 +142,7 @@ function Details({ item, step }: { item: ToolItem; step: Step }) {
 /** One tool call as a line; opens for details. */
 export const StepRow = memo(function StepRow({ item }: { item: ToolItem }) {
 	const [open, setOpen] = useState(false);
-	const step = describe(item.name, item.args, item.status === "running");
+	const step = stepOf(item);
 	const Icon = ICON[step.kind];
 	const failed = item.status === "error" || item.status === "blocked";
 	return (
@@ -167,7 +167,7 @@ export const StepRow = memo(function StepRow({ item }: { item: ToolItem }) {
 /** A sub-agent: its task, live progress, and its answer. */
 export const AgentCard = memo(function AgentCard({ item }: { item: ToolItem }) {
 	const [open, setOpen] = useState(false);
-	const step = describe(item.name, item.args, item.status === "running");
+	const step = stepOf(item);
 	const running = item.status === "running";
 	const text = plain(item.output).trim();
 	const tail = running ? text.split("\n").slice(-4).join("\n") : "";
@@ -199,7 +199,7 @@ export function StepGroup({ tools }: { tools: ToolItem[] }) {
 	const running = tools.find((t) => t.status === "running");
 	const failed = tools.filter((t) => t.status === "error" || t.status === "blocked").length;
 	const ms = tools.reduce((a, t) => a + (t.durationMs ?? 0), 0);
-	const summary = summarize(tools.map((t) => describe(t.name, t.args, false)));
+	const summary = summarize(tools.map(stepOf));
 	return (
 		<div className="msg flex flex-col">
 			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-1 text-left text-[14px] text-muted hover:bg-sunken hover:text-fg">

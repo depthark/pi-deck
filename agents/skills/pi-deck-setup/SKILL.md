@@ -41,12 +41,17 @@ pi --version        # pi must work in a terminal first
 Already installed? `pi-deck --version` answers. To update, run the same install command again.
 
 ```bash
-npm install -g github:depthark/pi-deck
+npm install -g --allow-git=all github:depthark/pi-deck
 pi-deck --version
 ```
 
-Do not use `npm install -g pi-deck`: that name on the npm registry belongs to another project.
-The install builds pi-deck from source, which takes a minute.
+- Do not use `npm install -g pi-deck`: that name on the npm registry belongs to another project.
+- `--allow-git=all` is required by npm 12 and newer (it refuses git packages by default; the
+  error is `EALLOWGIT`). Older npm prints a warning about the unknown option and installs anyway.
+- The install builds pi-deck from source, which takes a minute.
+- If a global install is not possible (no permission for the global folder), clone instead:
+  `git clone https://github.com/depthark/pi-deck.git ~/pi-deck`, then in that folder
+  `npm install` (it builds) and `npm link`. Update later with `git pull && npm install`.
 
 ## 3. Start it, and at every login
 

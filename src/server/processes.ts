@@ -24,6 +24,7 @@ interface Tracked extends Proc {
 /** First look right after a tool call starts: a shell that runs `cmd &` lives well under a second. */
 const FIRST_SAMPLE_MS = 300;
 const SAMPLE_MS = 2500;
+const LONG_SAMPLE_MS = 10_000;
 const IDLE_SAMPLE_MS = 5000;
 const MAX_TRACKED = 200;
 
@@ -107,17 +108,38 @@ export function toolEnded(toolId: string): void {
 		const now = Date.now();
 		for (const t of tracked.values()) if (t.toolId === toolId) t.toolEnded = now;
 		emitAll();
-		schedule(running.size ? SAMPLE_MS : IDLE_SAMPLE_MS);
+		schedule(running.size ? sampleEvery() : IDLE_SAMPLE_MS);
 	});
+}
+
+/** How often to read the process table while tools run: often at first (a shell that starts
+ *  something in the background lives briefly), rarely once a call has been running for a while
+ *  (a long build). Reading the table costs a PowerShell start on Windows. */
+function sampleEvery(): number {
+	const oldest = Math.min(...[...running.values()].map((r) => r.started));
+	return Date.now() - oldest < 30_000 ? SAMPLE_MS : LONG_SAMPLE_MS;
 }
 
 function schedule(ms: number): void {
 	if (timer || (!running.size && !tracked.size)) return;
 	timer = setTimeout(() => {
 		timer = undefined;
-		void sample().finally(() => schedule(running.size ? SAMPLE_MS : IDLE_SAMPLE_MS));
+		// With no tool running only liveness matters: a signal-0 check per pid, no process table.
+		const work = running.size ? sample() : Promise.resolve(checkAlive());
+		void work.finally(() => schedule(running.size ? sampleEvery() : IDLE_SAMPLE_MS));
 	}, ms);
 	timer.unref();
+}
+
+function checkAlive(): void {
+	for (const pid of tracked.keys()) {
+		try {
+			process.kill(pid, 0);
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== "EPERM") tracked.delete(pid);
+		}
+	}
+	emitAll();
 }
 
 let last = new Map<string, string>();

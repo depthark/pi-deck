@@ -72,12 +72,13 @@ network. See [SECURITY.md](SECURITY.md).
 ## Install
 
 ```bash
-npm install -g github:depthark/pi-deck
+npm install -g --allow-git=all github:depthark/pi-deck
 pi-deck --open
 ```
 
-npm builds pi-deck from this repository (a minute). Note that the name `pi-deck` on the npm
-registry belongs to a different project: install from GitHub as above.
+npm builds pi-deck from this repository (a minute). `--allow-git=all` is needed since npm 12,
+which refuses packages from git unless told otherwise; older npm ignores it. Note that the name
+`pi-deck` on the npm registry belongs to a different project: install from GitHub as above.
 
 The first start creates `~/.pi-deck/config.json` and prints a one-time pairing code. `--open`
 opens the browser with the code filled in. pi-deck now runs on <http://127.0.0.1:4317>.
@@ -88,6 +89,7 @@ From a clone instead:
 git clone https://github.com/depthark/pi-deck.git
 cd pi-deck
 npm install            # also builds
+npm link               # optional: puts the pi-deck command on your PATH
 node dist/server/cli.js --open
 ```
 
