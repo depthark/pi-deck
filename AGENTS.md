@@ -1,0 +1,71 @@
+# pi-deck: notes for agents working on this repo
+
+pi-deck is a web app (PWA) plus a small Node server that drives the pi coding agent through its
+SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/shared/protocol.ts` | Every type that crosses the wire (REST bodies, WebSocket events). Change here first. |
+| `src/server/cli.ts` | Entry: starts the server, or talks to a running one (`notify`, `pair`, `remote`, `service`, `doctor`). |
+| `src/server/http.ts` | Routes, static files, WebSocket, security headers. All request checks happen here. |
+| `src/server/auth.ts` | Pairing codes, device tokens, Host / Tailscale / Origin checks. |
+| `src/server/hub.ts` | Sessions pi-deck runs: create/open, SDK event → chat items, approvals, extension dialogs, notifications. |
+| `src/server/watcher.ts` | Every session file on disk (pi's folder + `config.watch`): polling, incremental reads, search, relays. |
+| `src/server/wire.ts` | pi messages → `ChatItem`s (shared by hub and watcher), image store, clipping. |
+| `src/server/notify.ts` | Notification history, Web Push (VAPID), subscription checks. |
+| `src/server/integrations.ts` | llama.cpp, nvidia-smi, WattLlama, speech to text, configured actions. |
+| `src/server/pi.ts` | SDK access: model runtime, resource loader with the CLI's built-in extensions, status overview. |
+| `src/server/config.ts` | `~/.pi-deck/config.json` (user) and `state.json` (pi-deck, secrets, owner-only). |
+| `src/web/` | React 19 + Vite + Tailwind 4 app. `lib/` holds store, socket, API, media; `components/` the screens. |
+| `public/` | `sw.js` (push + offline shell), manifest, icons. |
+| `test/` | `node --test` unit tests (run with type stripping, no build). |
+
+## How data flows
+
+- The hub subscribes to each `AgentSession` and turns events into `ChatItem`s. Text deltas are
+  batched (40 ms) and sent as `delta` events; everything else as whole items.
+- The watcher reads session `.jsonl` files incrementally (byte offset) every 4 s. It builds chat
+  items only while a client watches that session.
+- Session keys are a hash of the file path (`keyForPath`), so the same file has the same key in
+  the hub and the watcher.
+- Clients subscribe to sessions over the WebSocket (`watch`), fetch a snapshot over REST, then
+  apply events. After a reconnect they reload, because missed events are not replayed.
+
+## Rules that must hold
+
+- **Loopback only.** The server binds 127.0.0.1. Remote access is `tailscale serve`. Never add a
+  way to bind 0.0.0.0 without the explicit `PI_DECK_ALLOW_NON_LOOPBACK` override.
+- **Every request passes `checkOrigin`** (Host allowlist, Tailscale login). Every `/api` route
+  except `POST /api/pair` needs a device. Every non-GET needs `X-Pi-Deck: 1` and a same-origin
+  Origin. The WebSocket upgrade checks the same.
+- **Tokens are stored hashed.** Never log a token, a pairing code after it is printed, or a push
+  endpoint's full URL.
+- **No shell.** Actions run with `spawn(..., { shell: false })`. Never build a command string.
+- **Model output is untrusted.** Markdown goes through DOMPurify; remote images are dropped;
+  links get `rel="noopener noreferrer nofollow"`.
+- **Server-side fetches go only to configured URLs** (llama.cpp, WattLlama, STT, relays) or to
+  known push services (`PUSH_HOSTS` in `notify.ts`).
+- **Recordings never touch disk.** Audio for speech to text stays in memory.
+- **The UI stays universal.** No persona, name or art from any one user's setup in the app. π's
+  lines come from `src/web/lib/persona.ts`.
+
+## Commands
+
+```bash
+npm run dev         # server (watch) + Vite dev server with proxy
+npm test            # unit tests
+npm run typecheck   # server and web
+npm run build       # dist/web, dist/server
+```
+
+## Conventions
+
+- TypeScript, ESM, Node 20.11+. Server files import siblings with `.ts` extensions (rewritten on
+  build) and use only erasable syntax, so `node --experimental-strip-types` runs them directly.
+- Tabs, double quotes, `const`, small modules. Comments explain why, not what.
+- UI copy: plain, active, from the user's side ("Push to this device", not "Web Push subscription").
+- Touch targets at least 44 px on phones, visible focus, light and dark from the same tokens.
+- Update `CHANGELOG.md` in the same commit as any user-visible change, and README when setup or
+  configuration changes.

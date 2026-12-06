@@ -1,0 +1,180 @@
+# pi-deck
+
+A web control deck for the [pi coding agent](https://github.com/earendil-works/pi). Run your agent
+from a browser on your PC or from your phone: full messages, live tool calls, approvals, push
+notifications and the state of your machine, in one app that installs to your Home Screen.
+
+pi-deck runs on the same computer as pi and uses pi's own SDK, so your models, skills, extensions,
+MCP servers and settings work exactly as they do in the terminal.
+
+- **Chat with full output.** Streaming answers, Markdown and code, every tool call with its
+  arguments and output, reasoning on demand, images in and out, stop and steer.
+- **Every session in one list.** Sessions you start in pi-deck, sessions from `pi` in a terminal,
+  and sessions of other programs that use pi (for example a chat bot) shown live as they run.
+- **Notifications.** Push to your phone and a short sound when a run finishes, fails or needs you,
+  plus `pi-deck notify` for your own scripts.
+- **Approvals.** Optionally make the agent ask before `bash`, `write` or `edit`, and answer from
+  your phone.
+- **Status.** Models, skills, extensions and MCP servers, plus a llama.cpp server or router
+  (load and unload models), the GPU and WattLlama power readings when they are there.
+- **Voice.** Dictation in the browser, and voice messages through any Whisper-compatible server.
+- **π.** A small animated companion that shows what the agent is doing.
+
+Remote access goes through [Tailscale](https://tailscale.com): pi-deck never listens on your
+network. See [SECURITY.md](SECURITY.md).
+
+## Requirements
+
+- Node.js 20.11 or newer
+- pi set up and working in a terminal (`pi` answers a prompt). pi-deck reads the same
+  `~/.pi/agent` folder: models, API keys, skills, extensions.
+- Windows, macOS or Linux
+- For your phone: Tailscale on the PC and the phone. For push notifications on iPhone: iOS 16.4+.
+
+## Install
+
+```bash
+npm install -g pi-deck
+pi-deck --open
+```
+
+The first start creates `~/.pi-deck/config.json` and prints a one-time pairing code. `--open`
+opens the browser with the code filled in. pi-deck now runs on <http://127.0.0.1:4317>.
+
+From source instead:
+
+```bash
+git clone https://github.com/depthark/pi-deck.git
+cd pi-deck
+npm install
+npm run build
+node dist/server/cli.js --open
+```
+
+### Start at login
+
+```bash
+pi-deck service install     # Windows Scheduled Task, macOS LaunchAgent, or systemd user unit
+pi-deck service uninstall
+```
+
+The log is `~/.pi-deck/pi-deck.log` (Linux: `journalctl --user -u pi-deck`).
+
+## Use it on your phone
+
+1. Install Tailscale on the PC and the phone, sign in to the same account, and turn on
+   MagicDNS and HTTPS certificates in the Tailscale admin console.
+2. On the PC:
+
+   ```bash
+   pi-deck remote enable    # runs `tailscale serve` and allows your tailnet name and login
+   ```
+
+   Restart pi-deck, then run `pi-deck pair`, or open **Settings → Devices → Add** in the PC
+   browser. It shows a QR code.
+3. Scan the QR code with the phone. The page opens over HTTPS inside your tailnet.
+4. iPhone: tap **Share → Add to Home Screen** and open pi-deck from the Home Screen. Then turn on
+   **Settings → Notifications → Push to this device**. (iOS allows web push only for apps added
+   to the Home Screen.) Android: allow notifications when asked.
+
+`pi-deck remote disable` stops publishing.
+
+## Configuration
+
+`~/.pi-deck/config.json` (or the folder in `PI_DECK_HOME`). Restart pi-deck after editing.
+It can hold tokens, so it is readable by your user only.
+
+```jsonc
+{
+  "port": 4317,
+  "host": "127.0.0.1",              // loopback only; remote access is through Tailscale
+  "allowedHosts": [],               // filled by `pi-deck remote enable`
+  "remote": { "allowedLogins": [] },// Tailscale logins allowed through the tailnet name
+  "workspace": "/home/you/projects",// default folder for new sessions
+  "liveWindowHours": 72,            // older sessions move under "Older sessions"
+
+  // Folders with other programs' pi session files to show live.
+  "watch": [
+    {
+      "dir": "/home/you/my-bot/sessions",
+      "label": "Discord",
+      // Optional: the program accepts prompts typed in pi-deck (see "Relays" below)
+      "relay": { "url": "http://127.0.0.1:4318/pi-deck/prompt", "token": "…" }
+    }
+  ],
+
+  "integrations": {
+    "llamacpp": { "url": "http://127.0.0.1:8080" },  // or false
+    "wattllama": { "url": "http://127.0.0.1:8091" }, // or false
+    "gpu": true,                                     // nvidia-smi, if present
+    "stt": null  // e.g. { "url": "http://127.0.0.1:8000/v1/audio/transcriptions", "model": "whisper-1" }
+  },
+
+  // Buttons on the Status screen. No shell: command and args run as written.
+  "actions": [
+    { "id": "restart-llama", "label": "Restart llama.cpp", "command": "systemctl", "args": ["--user", "restart", "llama"], "confirm": true }
+  ]
+}
+```
+
+Notifications, approvals and π's personality are set in the app (**Settings**) and saved in
+`~/.pi-deck/state.json`.
+
+### Speech to text
+
+`integrations.stt` points to an OpenAI-compatible `/v1/audio/transcriptions` endpoint, such as
+[faster-whisper-server](https://github.com/fedirz/faster-whisper-server), whisper.cpp's server or
+OpenAI itself (`"apiKeyEnv": "OPENAI_API_KEY"`). With `"format": "raw"` pi-deck instead posts the
+audio as the request body and expects `{ "text": "…" }`. Recordings are kept in memory only and
+never written to disk. Dictation (the microphone button) needs no server: it uses the browser's
+speech recognition.
+
+### Notifications from your scripts
+
+```bash
+pi-deck notify "Backup finished" --title "nightly" --kind done   # kinds: done, waiting, error, info
+```
+
+or `POST http://127.0.0.1:4317/api/notify` with the token from `~/.pi-deck/cli-token`:
+
+```bash
+curl -X POST http://127.0.0.1:4317/api/notify \
+  -H "Authorization: Bearer $(cat ~/.pi-deck/cli-token)" -H "X-Pi-Deck: 1" \
+  -H "Content-Type: application/json" -d '{"title":"nightly","body":"Backup finished","kind":"done"}'
+```
+
+### Relays
+
+A watched session belongs to another program, so pi-deck shows it read-only. If that program
+offers a relay endpoint, you can also write to it from pi-deck. pi-deck sends:
+
+```http
+POST <relay.url>
+Authorization: Bearer <relay.token>
+Content-Type: application/json
+
+{ "sessionFile": "/abs/path/session.jsonl", "sessionId": "…", "text": "…", "images": [] }
+```
+
+The program answers 2xx when it accepted the prompt and runs it as its own turn. pi-deck sees
+the answer in the session file like everything else.
+
+Sessions from `pi` in a terminal can be taken over with **Continue in pi-deck** once the terminal
+has left them alone for two minutes.
+
+## Development
+
+```bash
+npm install
+npm run dev          # server on :4317 (restarts on change) + Vite on :5173 with hot reload
+npm test             # unit tests
+npm run typecheck
+npm run build        # dist/web + dist/server
+```
+
+Set `PI_DECK_HOME` to a scratch folder to keep a development config apart from your real one.
+See [AGENTS.md](AGENTS.md) for the architecture.
+
+## License
+
+MIT. pi is © its authors; pi-deck is an independent project and not affiliated with them.

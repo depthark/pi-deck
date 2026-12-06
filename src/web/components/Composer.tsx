@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from "react";
+import type { Command } from "../../shared/protocol.ts";
+import { LIMITS } from "../../shared/protocol.ts";
+import { abortSession, sendPrompt } from "../lib/actions.ts";
+import { api } from "../lib/api.ts";
+import { dictate, dictationSupported, type PendingImage, readImage, recordingSupported, startRecording } from "../lib/media.ts";
+import { usePrefs } from "../lib/prefs.ts";
+import { toast, useStore } from "../lib/store.ts";
+import { Clip, Close, Mic, Send, Stop, Wave } from "./Icons.tsx";
+import { IconButton } from "./ui.tsx";
+
+const DRAFT_KEY = (k: string) => `pi-deck:draft:${k}`;
+
+export function Composer({ sessionKey, busy, deck }: { sessionKey: string; busy: boolean; deck: boolean }) {
+	const sttOn = useStore((s) => s.status?.features.stt ?? false);
+	const { dictationLang } = usePrefs();
+	const [text, setText] = useState(() => {
+		try {
+			return localStorage.getItem(DRAFT_KEY(sessionKey)) ?? "";
+		} catch {
+			return "";
+		}
+	});
+	const [images, setImages] = useState<PendingImage[]>([]);
+	const [sending, setSending] = useState(false);
+	const [steer, setSteer] = useState(false);
+	const [listening, setListening] = useState<(() => void) | null>(null);
+	const [recording, setRecording] = useState<(() => Promise<Blob>) | null>(null);
+	const [transcribing, setTranscribing] = useState(false);
+	const [commands, setCommands] = useState<Command[] | null>(null);
+	const [pick, setPick] = useState(0);
+	const area = useRef<HTMLTextAreaElement>(null);
+	const file = useRef<HTMLInputElement>(null);
+	const base = useRef("");
+
+	// Keep an unsent draft per session.
+	useEffect(() => {
+		const t = setTimeout(() => {
+			try {
+				if (text) localStorage.setItem(DRAFT_KEY(sessionKey), text);
+				else localStorage.removeItem(DRAFT_KEY(sessionKey));
+			} catch {
+				/* storage unavailable */
+			}
+		}, 300);
+		return () => clearTimeout(t);
+	}, [text, sessionKey]);
+
+	// Grow with the text up to a third of the screen.
+	useEffect(() => {
+		const el = area.current;
+		if (!el) return;
+		el.style.height = "auto";
+		el.style.height = `${Math.min(el.scrollHeight, innerHeight * 0.33)}px`;
+	}, [text]);
+
+	const slash = text.startsWith("/") && !text.includes(" ") && deck;
+	useEffect(() => {
+		if (slash && commands === null) {
+			void api
+				.get<{ commands: Command[] }>(`/api/sessions/${sessionKey}/commands`)
+				.then((r) => setCommands(r.commands))
+				.catch(() => setCommands([]));
+		}
+	}, [slash, commands, sessionKey]);
+	const matches = slash && commands ? commands.filter((c) => c.name.toLowerCase().startsWith(text.slice(1).toLowerCase())).slice(0, 8) : [];
+
+	async function addFiles(files: FileList | File[]) {
+		for (const f of [...files].slice(0, LIMITS.images - images.length)) {
+			try {
+				const img = await readImage(f);
+				setImages((cur) => [...cur, img]);
+			} catch (e) {
+				toast((e as Error).message, "error");
+			}
+		}
+	}
+
+	async function submit() {
+		const t = text.trim();
+		if ((!t && !images.length) || sending) return;
+		listening?.();
+		setSending(true);
+		const ok = await sendPrompt(sessionKey, t, images.map(({ data, mimeType }) => ({ data, mimeType })), busy && steer ? "steer" : "followUp");
+		setSending(false);
+		if (ok) {
+			setText("");
+			setImages([]);
+			setSteer(false);
+		}
+	}
+
+	function toggleDictation() {
+		if (listening) return listening();
+		base.current = text ? `${text.trimEnd()} ` : "";
+		const stop = dictate(
+			dictationLang,
+			(t) => setText(base.current + t),
+			(err) => {
+				setListening(null);
+				if (err) toast(err, "error");
+			},
+		);
+		setListening(() => stop);
+	}
+
+	async function toggleRecording() {
+		if (recording) {
+			setRecording(null);
+			setTranscribing(true);
+			try {
+				const blob = await recording();
+				const r = await api.upload<{ text: string }>("/api/stt", blob, blob.type || "audio/webm");
+				if (r.text) setText((cur) => (cur ? `${cur.trimEnd()} ${r.text}` : r.text));
+				else toast("No speech was recognized.");
+			} catch (e) {
+				toast((e as Error).message, "error");
+			} finally {
+				setTranscribing(false);
+			}
+			return;
+		}
+		try {
+			setRecording(() => null);
+			const stop = await startRecording();
+			setRecording(() => stop);
+		} catch {
+			setRecording(null);
+			toast("Microphone access was refused. Allow it in the browser's site settings.", "error");
+		}
+	}
+
+	const canSend = (text.trim() || images.length) && !sending;
+	return (
+		<div className="safe-bottom flex-none border-t border-line bg-bg/95 backdrop-blur">
+			<div className="mx-auto w-full max-w-3xl px-3 pt-2 pb-2 md:px-6">
+				{matches.length > 0 && (
+					<ul role="listbox" aria-label="Commands" className="mb-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow)]">
+						{matches.map((c, i) => (
+							<li key={c.name} role="option" aria-selected={i === pick}>
+								<button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setText(`/${c.name} `)} className={`flex w-full min-h-11 flex-col items-start rounded-lg px-3 py-1.5 text-left ${i === pick ? "bg-sunken" : ""}`}>
+									<span className="font-mono text-[14px]">/{c.name}{c.argumentHint ? <span className="text-faint"> {c.argumentHint}</span> : null}</span>
+									{c.description && <span className="line-clamp-1 text-[13px] text-muted">{c.description}</span>}
+								</button>
+							</li>
+						))}
+					</ul>
+				)}
+				{images.length > 0 && (
+					<div className="mb-2 flex gap-2 overflow-x-auto">
+						{images.map((img, i) => (
+							<div key={i} className="relative flex-none">
+								<img src={img.preview} alt={`Attachment ${i + 1}`} className="h-16 w-16 rounded-lg object-cover" />
+								<button type="button" aria-label="Remove image" onClick={() => setImages(images.filter((_, j) => j !== i))} className="absolute -top-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-fg text-bg">
+									<Close size={14} />
+								</button>
+							</div>
+						))}
+					</div>
+				)}
+				{busy && (
+					<div className="mb-1.5 flex items-center gap-2 text-[13px] text-muted">
+						<span>Agent is working.</span>
+						<label className="inline-flex min-h-8 cursor-pointer items-center gap-1.5">
+							<input type="checkbox" checked={steer} onChange={(e) => setSteer(e.target.checked)} className="accent-[var(--brand)]" />
+							Interrupt with this message
+						</label>
+					</div>
+				)}
+				<div
+					className="flex items-end gap-1 rounded-[22px] border border-line bg-surface p-1 focus-within:border-brand"
+					onDragOver={(e) => e.preventDefault()}
+					onDrop={(e) => {
+						e.preventDefault();
+						void addFiles(e.dataTransfer.files);
+					}}
+				>
+					<IconButton label="Attach image" onClick={() => file.current?.click()} disabled={images.length >= LIMITS.images}>
+						<Clip />
+					</IconButton>
+					<input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} />
+					<label htmlFor={`composer-${sessionKey}`} className="sr-only">
+						Message
+					</label>
+					<textarea
+						id={`composer-${sessionKey}`}
+						ref={area}
+						value={text}
+						rows={1}
+						maxLength={LIMITS.promptChars}
+						placeholder={transcribing ? "Transcribing…" : listening ? "Listening…" : busy ? "Add a follow-up" : "Message pi"}
+						onChange={(e) => {
+							setText(e.target.value);
+							setPick(0);
+						}}
+						onPaste={(e) => {
+							const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+							if (files.length) {
+								e.preventDefault();
+								void addFiles(files);
+							}
+						}}
+						onKeyDown={(e) => {
+							if (matches.length) {
+								if (e.key === "ArrowDown") return e.preventDefault(), setPick((pick + 1) % matches.length);
+								if (e.key === "ArrowUp") return e.preventDefault(), setPick((pick - 1 + matches.length) % matches.length);
+								if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) return e.preventDefault(), setText(`/${matches[pick]!.name} `);
+							}
+							// Enter sends on a keyboard; on touch screens Enter is a new line and the button sends.
+							if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(hover: hover)").matches) {
+								e.preventDefault();
+								void submit();
+							}
+						}}
+						className="max-h-[33dvh] min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-[10px] text-[16px] leading-6 outline-none placeholder:text-faint"
+					/>
+					{dictationSupported() && (
+						<IconButton label={listening ? "Stop dictation" : "Dictate"} onClick={toggleDictation} active={!!listening}>
+							<Mic />
+						</IconButton>
+					)}
+					{sttOn && recordingSupported() && (
+						<IconButton label={recording ? "Stop and transcribe" : "Record a voice message"} onClick={() => void toggleRecording()} active={!!recording} disabled={transcribing}>
+							<Wave />
+						</IconButton>
+					)}
+					{busy && !canSend ? (
+						<button type="button" aria-label="Stop" onClick={() => void abortSession(sessionKey)} className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-fg text-bg md:h-9 md:w-9">
+							<Stop size={18} />
+						</button>
+					) : (
+						<button type="button" aria-label="Send" disabled={!canSend} onClick={() => void submit()} className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-brand text-brand-fg md:h-9 md:w-9">
+							<Send size={19} />
+						</button>
+					)}
+				</div>
+			</div>
+		</div>
+	);
+}

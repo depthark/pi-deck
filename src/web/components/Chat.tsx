@@ -1,0 +1,167 @@
+import { useEffect, useRef, useState } from "react";
+import type { ChatItem, SessionStatus } from "../../shared/protocol.ts";
+import { loadSession, loadStatus, resumeSession, setFollow, setSessionModel } from "../lib/actions.ts";
+import { folder, toolSummary } from "../lib/format.ts";
+import { line, type Mood } from "../lib/persona.ts";
+import { usePrefs } from "../lib/prefs.ts";
+import { back } from "../lib/router.ts";
+import { watch } from "../lib/socket.ts";
+import { useStore } from "../lib/store.ts";
+import { Composer } from "./Composer.tsx";
+import { Back, Bell, BellOff } from "./Icons.tsx";
+import { Mascot } from "./Mascot.tsx";
+import { ApprovalCard, DialogCard, MessageList } from "./Messages.tsx";
+import { Button, Empty, IconButton } from "./ui.tsx";
+
+/** Status plus short moods: "done" and "error" show for a moment after a run ends. */
+function useMood(status: SessionStatus | undefined): { mood: Mood; seconds?: number } {
+	const [flash, setFlash] = useState<{ mood: Mood; seconds?: number } | null>(null);
+	const prev = useRef(status);
+	const started = useRef<number>(0);
+	useEffect(() => {
+		const was = prev.current;
+		prev.current = status;
+		if (status && status !== "idle" && status !== "error" && (!was || was === "idle" || was === "error")) started.current = Date.now();
+		if (was && was !== "idle" && was !== "error" && status === "idle") {
+			setFlash({ mood: "done", seconds: started.current ? Math.round((Date.now() - started.current) / 1000) : undefined });
+			const t = setTimeout(() => setFlash(null), 3800);
+			return () => clearTimeout(t);
+		}
+		if (status === "error" && was !== "error") {
+			setFlash({ mood: "error" });
+			const t = setTimeout(() => setFlash(null), 3000);
+			return () => clearTimeout(t);
+		}
+		setFlash(null);
+	}, [status]);
+	if (flash) return flash;
+	return { mood: status === "error" ? "idle" : ((status ?? "idle") as Mood) };
+}
+
+function lastTool(items: ChatItem[]) {
+	for (let i = items.length - 1; i >= 0; i--) {
+		const it = items[i]!;
+		if (it.kind === "tool") return it.status === "running" ? it : undefined;
+		if (it.kind === "assistant") return undefined;
+	}
+	return undefined;
+}
+
+export function Chat({ sessionKey }: { sessionKey: string }) {
+	const summary = useStore((s) => s.sessions[sessionKey]);
+	const view = useStore((s) => s.views[sessionKey]);
+	const status = useStore((s) => s.status);
+	const persona = useStore((s) => s.settings?.persona ?? "default");
+	const { quips } = usePrefs();
+	const st = view?.state?.status ?? summary?.status;
+	const { mood, seconds } = useMood(st);
+	const [seed] = useState(() => Math.floor(Math.random() * 100));
+
+	useEffect(() => {
+		watch([sessionKey]);
+		void loadSession(sessionKey);
+		if (!status) void loadStatus().catch(() => {});
+		return () => watch([]);
+	}, [sessionKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+	const items = view?.items ?? [];
+	const tool = lastTool(items);
+	const quip = line(persona, mood, { tool: tool?.name, detail: tool ? toolSummary(tool.name, tool.args).slice(0, 60) : undefined, seconds }, seed);
+	const busy = st === "thinking" || st === "tool" || st === "waiting";
+	const deck = summary?.kind === "deck";
+	const terminal = summary?.kind === "external" && summary.source === "pi";
+	const model = view?.state?.model ?? summary?.model;
+	const ctx = view?.state?.context;
+
+	return (
+		<div className="flex h-full min-w-0 flex-col">
+			<header className="safe-top flex-none border-b border-line bg-bg/95 backdrop-blur">
+				<div className="flex min-h-14 items-center gap-1 px-1.5 md:px-4">
+					<IconButton label="Back to sessions" onClick={back} className="md:hidden">
+						<Back size={22} />
+					</IconButton>
+					<Mascot mood={mood} size={30} />
+					<div className="ml-2 min-w-0 flex-1">
+						<h1 className="truncate text-[16px] font-semibold leading-tight">{summary?.title ?? "Session"}</h1>
+						<p className="truncate font-mono text-[12px] text-muted" aria-live="polite">
+							{quips && busy ? quip : [summary?.source, summary?.cwd ? folder(summary.cwd) : "", model?.split("/").pop()].filter(Boolean).join(" · ")}
+						</p>
+					</div>
+					{ctx?.percent != null && (
+						<div className="hidden flex-none items-center gap-2 pr-2 sm:flex" title={`Context ${Math.round(ctx.percent)}% of ${ctx.window.toLocaleString()} tokens`}>
+							<div className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken">
+								<div className={`h-full rounded-full ${ctx.percent > 85 ? "bg-warn" : "bg-brand"}`} style={{ width: `${Math.min(100, ctx.percent)}%` }} />
+							</div>
+							<span className="text-[12px] text-faint tabular-nums">{Math.round(ctx.percent)}%</span>
+						</div>
+					)}
+					{deck && status && status.pi.models.length > 1 && (
+						<>
+							<label htmlFor="session-model" className="sr-only">Model</label>
+							<select
+								id="session-model"
+								value={model ?? ""}
+								onChange={(e) => void setSessionModel(sessionKey, e.target.value)}
+								disabled={busy}
+								className="hidden max-w-44 truncate rounded-lg bg-sunken px-2 py-1.5 text-[13px] lg:block"
+							>
+								{status.pi.models.map((m) => (
+									<option key={`${m.provider}/${m.id}`} value={`${m.provider}/${m.id}`}>
+										{m.name}
+									</option>
+								))}
+							</select>
+						</>
+					)}
+					{summary?.kind === "external" && (
+						<IconButton label={summary.followed ? "Stop notifications for this session" : "Notify me when this session finishes"} onClick={() => void setFollow(sessionKey, !summary.followed)} active={summary.followed}>
+							{summary.followed ? <Bell /> : <BellOff />}
+						</IconButton>
+					)}
+				</div>
+			</header>
+
+			{view?.error && !items.length ? (
+				<Empty title="Could not open this session" action={<Button onClick={() => void loadSession(sessionKey)}>Try again</Button>}>
+					{view.error}
+				</Empty>
+			) : view?.loading && !items.length ? (
+				<div className="flex flex-1 items-center justify-center text-muted">Loading…</div>
+			) : !items.length ? (
+				<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+					<Mascot mood="idle" size={72} />
+					<p className="text-muted">{summary?.cwd ? `Working in ${summary.cwd}.` : "New session."} Ask for anything; tool calls show up here as they run.</p>
+				</div>
+			) : (
+				<MessageList
+					items={items}
+					footer={
+						view && (view.approvals.length > 0 || view.dialogs.length > 0) ? (
+							<div className="flex flex-col gap-3">
+								{view.approvals.map((a) => <ApprovalCard key={a.id} a={a} />)}
+								{view.dialogs.map((d) => <DialogCard key={d.id} d={d} />)}
+							</div>
+						) : undefined
+					}
+				/>
+			)}
+
+			{summary?.writable ? (
+				<Composer key={sessionKey} sessionKey={sessionKey} busy={busy} deck={deck} />
+			) : summary ? (
+				<div className="safe-bottom flex-none border-t border-line px-4 py-3">
+					<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
+						<p className="text-[14px] text-muted">
+							{terminal ? "This session was started in a terminal. Continue it here to send messages." : `This session runs in ${summary.source}. You can follow it here; reply in ${summary.source}.`}
+						</p>
+						{terminal && (
+							<Button kind="primary" onClick={() => void resumeSession(sessionKey)}>
+								Continue in pi-deck
+							</Button>
+						)}
+					</div>
+				</div>
+			) : null}
+		</div>
+	);
+}

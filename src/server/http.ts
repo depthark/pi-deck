@@ -1,0 +1,515 @@
+// HTTP API, static app and WebSocket. Every request passes checkOrigin; everything except the
+// app shell, pairing and the service worker needs a paired device.
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { ClientEvent, ServerEvent, StatusReport } from "../shared/protocol.ts";
+import { LIMITS } from "../shared/protocol.ts";
+import {
+	authenticate,
+	checkOrigin,
+	isLoopbackHost,
+	newPairCode,
+	pair,
+	pairAllowed,
+	revokeDevice,
+	sameOrigin,
+	sessionCookie,
+} from "./auth.ts";
+import { keyOf, onEvent } from "./bus.ts";
+import { type Config, type Device, loadState, saveState, settings } from "./config.ts";
+import * as hub from "./hub.ts";
+import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
+import { addSubscription, notify, pushCount, recent, removeSubscription, vapidPublicKey } from "./notify.ts";
+import { piOverview } from "./pi.ts";
+import { getImage } from "./wire.ts";
+import { fileInfo, fileSnapshot, listSessions, relayPrompt, relaySources, setFollowed, watchFile } from "./watcher.ts";
+
+const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
+
+class HttpError extends Error {
+	status: number;
+	constructor(status: number, message: string) {
+		super(message);
+		this.status = status;
+	}
+}
+
+type Ctx = { req: http.IncomingMessage; res: http.ServerResponse; url: URL; device?: Device; params: string[] };
+type Handler = (c: Ctx) => Promise<unknown> | unknown;
+
+// ---------------------------------------------------------------- helpers
+
+function securityHeaders(res: http.ServerResponse, host: string): void {
+	res.setHeader(
+		"Content-Security-Policy",
+		[
+			"default-src 'self'",
+			"script-src 'self'",
+			"style-src 'self' 'unsafe-inline'",
+			"img-src 'self' data: blob:",
+			"media-src 'self' blob:",
+			`connect-src 'self' ws://${host} wss://${host}`,
+			"worker-src 'self'",
+			"manifest-src 'self'",
+			"font-src 'self'",
+			"object-src 'none'",
+			"base-uri 'none'",
+			"frame-ancestors 'none'",
+			"form-action 'self'",
+		].join("; "),
+	);
+	res.setHeader("X-Content-Type-Options", "nosniff");
+	res.setHeader("Referrer-Policy", "no-referrer");
+	res.setHeader("X-Frame-Options", "DENY");
+	res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+	res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+	res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+}
+
+function send(res: http.ServerResponse, status: number, body: unknown): void {
+	const data = JSON.stringify(body ?? { ok: true });
+	res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+	res.end(data);
+}
+
+async function readBody(req: http.IncomingMessage, max: number): Promise<Buffer> {
+	const chunks: Buffer[] = [];
+	let size = 0;
+	for await (const c of req) {
+		size += (c as Buffer).length;
+		if (size > max) throw new HttpError(413, "Request is too large.");
+		chunks.push(c as Buffer);
+	}
+	return Buffer.concat(chunks);
+}
+
+async function json(req: http.IncomingMessage, max = 1024 * 1024): Promise<any> {
+	if (!String(req.headers["content-type"] ?? "").includes("application/json")) throw new HttpError(415, "Expected JSON.");
+	try {
+		return JSON.parse((await readBody(req, max)).toString("utf8") || "{}");
+	} catch (e) {
+		if (e instanceof HttpError) throw e;
+		throw new HttpError(400, "Invalid JSON.");
+	}
+}
+
+const str = (v: unknown, max: number, name: string): string => {
+	if (typeof v !== "string") throw new HttpError(400, `${name} must be text.`);
+	if (v.length > max) throw new HttpError(400, `${name} is too long.`);
+	return v;
+};
+
+function images(v: unknown): { data: string; mimeType: string }[] {
+	if (v === undefined) return [];
+	if (!Array.isArray(v) || v.length > LIMITS.images) throw new HttpError(400, `At most ${LIMITS.images} images.`);
+	return v.map((i: any) => {
+		if (typeof i?.data !== "string" || !/^image\/(png|jpeg|webp|gif)$/.test(i?.mimeType)) throw new HttpError(400, "Images must be PNG, JPEG, WebP or GIF.");
+		if (i.data.length * 0.75 > LIMITS.imageBytes) throw new HttpError(413, "An image is too large.");
+		return { data: i.data, mimeType: i.mimeType };
+	});
+}
+
+// ---------------------------------------------------------------- routes
+
+const routes: { method: string; re: RegExp; auth: boolean; h: Handler }[] = [];
+const route = (method: string, pattern: string, h: Handler, auth = true) =>
+	routes.push({ method, re: new RegExp(`^${pattern.replace(/:[a-z]+/g, "([^/]+)")}$`), auth, h });
+
+export function buildRoutes(config: Config, version: string): void {
+	route("GET", "/api/me", ({ device }) => ({ device: { id: device!.id, name: device!.name }, version, push: pushCount(device!.id) > 0, vapidKey: vapidPublicKey() }));
+
+	route(
+		"POST",
+		"/api/pair",
+		async ({ req, res }) => {
+			const ip = req.socket.remoteAddress ?? "?";
+			if (!pairAllowed(ip)) throw new HttpError(429, "Too many attempts. Wait a minute.");
+			const b = await json(req, 4096);
+			const result = pair(str(b.code, 40, "code"), typeof b.name === "string" ? b.name : "Browser", "browser");
+			if (!result) throw new HttpError(401, "That code is wrong or expired. Create a new one.");
+			res.setHeader("Set-Cookie", sessionCookie(result.token, !isLoopbackHost(req)));
+			return { device: { id: result.device.id, name: result.device.name } };
+		},
+		false,
+	);
+
+	route("POST", "/api/logout", ({ res, device }) => {
+		revokeDevice(device!.id);
+		res.setHeader("Set-Cookie", `pi_deck=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`);
+		return { ok: true };
+	});
+
+	// ----- sessions
+	route("GET", "/api/sessions", ({ url }) => {
+		const q = url.searchParams.get("q") ?? undefined;
+		const scope = url.searchParams.get("scope");
+		return { sessions: listSessions({ archived: scope === "archive" ? true : scope === "live" ? false : undefined, q, limit: Number(url.searchParams.get("limit")) || 300 }), recentCwds: loadState().recentCwds, workspace: config.workspace, relays: relaySources() };
+	});
+
+	route("POST", "/api/sessions", async ({ req }) => {
+		const b = await json(req);
+		const cwd = b.cwd ? str(b.cwd, 1000, "folder") : config.workspace;
+		if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new HttpError(400, `Folder ${cwd} does not exist.`);
+		const key = await hub.createSession(cwd, b.model ? str(b.model, 300, "model") : undefined);
+		return { key };
+	});
+
+	route("GET", "/api/sessions/:key", ({ params }) => {
+		const snap = hub.snapshot(params[0]!) ?? fileSnapshot(params[0]!);
+		if (!snap) throw new HttpError(404, "Session not found.");
+		return snap;
+	});
+
+	route("POST", "/api/sessions/:key/prompt", async ({ req, params }) => {
+		const key = params[0]!;
+		const b = await json(req, 48 * 1024 * 1024);
+		const text = str(b.text ?? "", LIMITS.promptChars, "message");
+		const imgs = images(b.images);
+		if (!text.trim() && !imgs.length) throw new HttpError(400, "Write a message first.");
+		const mode = b.mode === "steer" ? "steer" : "followUp";
+		if (!hub.isLive(key)) {
+			const f = fileInfo(key);
+			if (!f) throw new HttpError(404, "Session not found.");
+			if (hub.isDeckSession(f.path)) await hub.openSession(f.path);
+			else return relayPrompt(key, text, imgs).then(() => ({ ok: true, relayed: true }));
+		}
+		await hub.prompt(key, text, imgs, mode);
+		return { ok: true };
+	});
+
+	route("POST", "/api/sessions/:key/resume", async ({ params }) => {
+		const f = fileInfo(params[0]!);
+		if (!f) throw new HttpError(404, "Session not found.");
+		if (Date.now() - f.modified < 2 * 60_000 && !hub.isDeckSession(f.path)) {
+			throw new HttpError(409, "This session changed in the last two minutes; another program may still be using it.");
+		}
+		return { key: await hub.openSession(f.path) };
+	});
+
+	route("POST", "/api/sessions/:key/abort", async ({ params }) => {
+		await hub.abort(params[0]!);
+		return { ok: true };
+	});
+
+	route("POST", "/api/sessions/:key/model", async ({ req, params }) => {
+		const b = await json(req);
+		await hub.setModel(params[0]!, str(b.model, 300, "model"));
+		return { ok: true };
+	});
+
+	route("POST", "/api/sessions/:key/follow", async ({ req, params }) => {
+		const b = await json(req);
+		setFollowed(params[0]!, b.on === true);
+		return { ok: true };
+	});
+
+	route("GET", "/api/sessions/:key/commands", ({ params }) => ({ commands: hub.commandsFor(params[0]!) ?? [] }));
+
+	route("POST", "/api/approvals/:id", async ({ req, params }) => {
+		const b = await json(req);
+		if (!hub.resolveApproval(params[0]!, b.allow === true)) throw new HttpError(404, "This request was already answered.");
+		return { ok: true };
+	});
+
+	route("POST", "/api/dialogs/:id", async ({ req, params }) => {
+		const b = await json(req);
+		if (!hub.resolveDialog(params[0]!, b.value)) throw new HttpError(404, "This question was already answered.");
+		return { ok: true };
+	});
+
+	route("GET", "/api/img/:id", ({ res, params }) => {
+		const img = getImage(params[0]!);
+		if (!img) throw new HttpError(404, "Image expired. Reopen the session.");
+		res.writeHead(200, { "Content-Type": img.mime, "Cache-Control": "private, max-age=86400, immutable", "Content-Length": img.data.length });
+		res.end(img.data);
+		return undefined;
+	});
+
+	// ----- status, integrations, actions
+	route("GET", "/api/status", async (): Promise<StatusReport> => ({
+		version,
+		pi: await piOverview(config.workspace),
+		integrations: integrations(),
+		actions: config.actions.map((a) => ({ id: a.id, label: a.label, confirm: a.confirm !== false })),
+		features: { push: true, stt: !!config.integrations.stt, approvals: settings(config).approvals, relays: relaySources() },
+	}));
+
+	route("POST", "/api/llama/:action", async ({ req, params }) => {
+		const action = params[0];
+		if (action !== "load" && action !== "unload") throw new HttpError(404, "Unknown action.");
+		const b = await json(req);
+		await llamaModel(action, str(b.model, 200, "model"));
+		return { ok: true };
+	});
+
+	route("POST", "/api/actions/:id", async ({ params }) => {
+		const a = config.actions.find((x) => x.id === params[0]);
+		if (!a) throw new HttpError(404, "Unknown action.");
+		const r = await runAction(a);
+		void notify(config, r.code === 0 ? "info" : "error", `${a.label}: ${r.code === 0 ? "done" : "failed"}`, r.output.slice(-300));
+		return r;
+	});
+
+	// ----- notifications
+	route("GET", "/api/notifications", () => ({ notifications: recent(100) }));
+
+	route("POST", "/api/notify", async ({ req }) => {
+		const b = await json(req, 16 * 1024);
+		const kind = ["done", "waiting", "error", "info"].includes(b.kind) ? b.kind : "info";
+		const n = await notify(config, kind, str(b.title ?? "pi-deck", 120, "title"), str(b.body ?? "", 2000, "body"));
+		return { id: n?.id ?? null };
+	});
+
+	route("POST", "/api/push", async ({ req, device }) => {
+		const b = await json(req, 8192);
+		const err = addSubscription(device!.id, b.subscription);
+		if (err) throw new HttpError(400, err);
+		return { ok: true };
+	});
+
+	route("DELETE", "/api/push", async ({ req }) => {
+		const b = await json(req, 8192);
+		removeSubscription(str(b.endpoint, 2000, "endpoint"));
+		return { ok: true };
+	});
+
+	route("POST", "/api/push/test", async () => {
+		await notify(config, "info", "pi-deck", "Notifications work.");
+		return { ok: true };
+	});
+
+	// ----- speech to text (audio body, never stored)
+	route("POST", "/api/stt", async ({ req }) => {
+		const mime = String(req.headers["content-type"] ?? "");
+		if (!/^audio\/[a-z0-9.+-]+/i.test(mime)) throw new HttpError(415, "Expected audio.");
+		const audio = await readBody(req, LIMITS.audioBytes);
+		return { text: await transcribe(audio, mime.split(";")[0]!) };
+	});
+
+	// ----- settings and devices
+	route("GET", "/api/settings", () => ({ settings: settings(config) }));
+
+	route("POST", "/api/settings", async ({ req }) => {
+		const b = await json(req);
+		const cur = settings(config);
+		const next = {
+			approvals: typeof b.approvals === "boolean" ? b.approvals : cur.approvals,
+			approvalTools: Array.isArray(b.approvalTools) ? b.approvalTools.filter((t: unknown) => typeof t === "string").slice(0, 30) : cur.approvalTools,
+			persona: typeof b.persona === "string" ? b.persona.slice(0, 40) : cur.persona,
+			notify: { ...cur.notify, ...(b.notify && typeof b.notify === "object" ? pickNotify(b.notify) : {}) },
+		};
+		loadState().settings = next;
+		saveState(true);
+		return { settings: next };
+	});
+
+	route("GET", "/api/devices", ({ device }) => ({
+		devices: loadState().devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, created: d.created, lastSeen: d.lastSeen, current: d.id === device!.id, push: pushCount(d.id) })),
+	}));
+
+	route("POST", "/api/devices/code", () => ({ ...newPairCode(), remoteUrls: config.allowedHosts.map((h) => `https://${h}/`) }));
+
+	route("DELETE", "/api/devices/:id", ({ params }) => {
+		if (!revokeDevice(params[0]!)) throw new HttpError(404, "Device not found.");
+		return { ok: true };
+	});
+}
+
+function pickNotify(n: any) {
+	const out: Record<string, unknown> = {};
+	for (const k of ["done", "waiting", "error", "info"]) if (typeof n[k] === "boolean") out[k] = n[k];
+	if (["followed", "all", "none"].includes(n.external)) out.external = n.external;
+	return out;
+}
+
+// ---------------------------------------------------------------- static files
+
+const MIME: Record<string, string> = {
+	".html": "text/html; charset=utf-8",
+	".js": "text/javascript; charset=utf-8",
+	".css": "text/css; charset=utf-8",
+	".json": "application/json",
+	".webmanifest": "application/manifest+json",
+	".svg": "image/svg+xml",
+	".png": "image/png",
+	".ico": "image/x-icon",
+	".woff2": "font/woff2",
+	".txt": "text/plain; charset=utf-8",
+};
+const compressed = new Map<string, { br: Buffer; raw: Buffer; mtime: number }>();
+
+function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): boolean {
+	let rel = decodeURIComponent(pathname);
+	if (rel === "/" || !path.extname(rel)) rel = "/index.html"; // SPA fallback
+	const file = path.resolve(WEB_ROOT, "." + rel);
+	if (!file.startsWith(WEB_ROOT + path.sep)) return false;
+	let st: fs.Stats;
+	try {
+		st = fs.statSync(file);
+		if (!st.isFile()) return false;
+	} catch {
+		return false;
+	}
+	const ext = path.extname(file);
+	const type = MIME[ext] ?? "application/octet-stream";
+	const hashed = rel.startsWith("/assets/");
+	const headers: Record<string, string> = {
+		"Content-Type": type,
+		"Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+	};
+	if (rel === "/sw.js") headers["Service-Worker-Allowed"] = "/";
+	let c = compressed.get(file);
+	if (!c || c.mtime !== st.mtimeMs) {
+		const raw = fs.readFileSync(file);
+		const text = /^(text|application\/(json|manifest)|image\/svg)/.test(type);
+		c = { raw, br: text ? zlib.brotliCompressSync(raw) : raw, mtime: st.mtimeMs };
+		compressed.set(file, c);
+	}
+	const useBr = c.br !== c.raw && String(req.headers["accept-encoding"] ?? "").includes("br");
+	if (useBr) headers["Content-Encoding"] = "br";
+	headers["Vary"] = "Accept-Encoding";
+	res.writeHead(200, headers);
+	res.end(useBr ? c.br : c.raw);
+	return true;
+}
+
+// ---------------------------------------------------------------- server
+
+export function createServer(config: Config, version: string): http.Server {
+	buildRoutes(config, version);
+
+	const server = http.createServer(async (req, res) => {
+		const url = new URL(req.url ?? "/", "http://localhost");
+		const rejected = checkOrigin(req, config);
+		if (rejected) {
+			res.writeHead(rejected.status, { "Content-Type": "text/plain; charset=utf-8" });
+			res.end(rejected.reason);
+			return;
+		}
+		securityHeaders(res, String(req.headers.host));
+
+		if (!url.pathname.startsWith("/api/")) {
+			if (req.method !== "GET" && req.method !== "HEAD") {
+				res.writeHead(405).end();
+				return;
+			}
+			if (!serveStatic(req, res, url.pathname)) res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+			return;
+		}
+
+		const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
+		if (!r) return send(res, 404, { error: "Not found." });
+		try {
+			if (req.method !== "GET") {
+				// CSRF: browsers cannot send this header cross-site without a preflight we never allow.
+				if (req.headers["x-pi-deck"] !== "1" || !sameOrigin(req)) throw new HttpError(403, "Cross-site request refused.");
+			}
+			let device: Device | undefined;
+			if (r.auth) {
+				device = authenticate(req);
+				if (!device) throw new HttpError(401, "Not paired. Open pi-deck on the PC and add this device.");
+			}
+			const params = (r.re.exec(url.pathname) ?? []).slice(1).map((p) => decodeURIComponent(p));
+			const out = await r.h({ req, res, url, device, params });
+			if (!res.headersSent) send(res, 200, out);
+		} catch (e) {
+			const status = e instanceof HttpError ? e.status : 500;
+			if (status === 500) console.error(`[http] ${req.method} ${url.pathname}:`, e);
+			if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) });
+		}
+	});
+
+	attachWebSocket(server, config, version);
+	server.headersTimeout = 30_000;
+	server.requestTimeout = 300_000;
+	return server;
+}
+
+function attachWebSocket(server: http.Server, config: Config, version: string): void {
+	const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+	server.on("upgrade", (req, socket, head) => {
+		const url = new URL(req.url ?? "/", "http://localhost");
+		const device = url.pathname === "/ws" && !checkOrigin(req, config) && sameOrigin(req) ? authenticate(req) : undefined;
+		if (!device) {
+			socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+			socket.destroy();
+			return;
+		}
+		wss.handleUpgrade(req, socket, head, (ws) => connection(ws, device, version));
+	});
+
+	// Heartbeat: drop clients that stopped answering (phone locked, network gone).
+	const alive = new WeakMap<WebSocket, boolean>();
+	setInterval(() => {
+		for (const ws of wss.clients) {
+			if (alive.get(ws) === false) {
+				ws.terminate();
+				continue;
+			}
+			alive.set(ws, false);
+			ws.ping();
+		}
+	}, 25_000).unref();
+	wss.on("connection", (ws) => {
+		alive.set(ws, true);
+		ws.on("pong", () => alive.set(ws, true));
+	});
+}
+
+function connection(ws: WebSocket, device: Device, version: string): void {
+	const keys = new Set<string>();
+	let status = false;
+	const out = (e: ServerEvent) => {
+		// Back-pressure: a client that cannot keep up gets dropped and resyncs on reconnect.
+		if (ws.bufferedAmount > 8 * 1024 * 1024) return ws.terminate();
+		ws.send(JSON.stringify(e));
+	};
+
+	const off = onEvent((e) => {
+		const k = keyOf(e);
+		if (k !== undefined && !keys.has(k)) return;
+		if (e.t === "integrations" && !status) return;
+		out(e);
+	});
+
+	out({ t: "hello", version, device: device.name });
+
+	ws.on("message", (raw) => {
+		let m: ClientEvent;
+		try {
+			m = JSON.parse(raw.toString());
+		} catch {
+			return;
+		}
+		if (m.t === "watch" && Array.isArray(m.keys)) {
+			const next = new Set(m.keys.filter((k) => typeof k === "string").slice(0, 20));
+			for (const k of keys) if (!next.has(k)) {
+				hub.watch(k, -1);
+				watchFile(k, -1);
+			}
+			for (const k of next) if (!keys.has(k)) {
+				hub.watch(k, 1);
+				watchFile(k, 1);
+			}
+			keys.clear();
+			for (const k of next) keys.add(k);
+		} else if (m.t === "status") {
+			if (m.on !== status) watchStatus(m.on ? 1 : -1);
+			status = !!m.on;
+		}
+	});
+
+	ws.on("close", () => {
+		off();
+		for (const k of keys) {
+			hub.watch(k, -1);
+			watchFile(k, -1);
+		}
+		if (status) watchStatus(-1);
+	});
+}

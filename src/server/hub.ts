@@ -1,0 +1,603 @@
+// The sessions pi-deck runs itself, through the pi SDK. Each live session streams its events
+// to the bus as chat items and deltas, asks for approvals when they are on, forwards extension
+// dialogs to the app, and raises notifications when a run settles.
+import crypto from "node:crypto";
+import path from "node:path";
+import { createAgentSession, SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
+import type { Approval, ChatItem, Dialog, SessionSnapshot, SessionState, SessionStatus, SessionSummary } from "../shared/protocol.ts";
+import { emit } from "./bus.ts";
+import { type Config, loadState, saveState, settings } from "./config.ts";
+import { averagePower } from "./integrations.ts";
+import { notify } from "./notify.ts";
+import { modelRuntime, resourceLoader, settingsFor } from "./pi.ts";
+import { clip, DENIED, ItemList, textOf, titleOf } from "./wire.ts";
+
+export const keyForPath = (p: string) => "s" + crypto.createHash("sha1").update(path.resolve(p).toLowerCase()).digest("hex").slice(0, 16);
+
+const IDLE_DISPOSE_MS = 30 * 60_000;
+const DELTA_FLUSH_MS = 40;
+const TOOL_FLUSH_MS = 250;
+
+interface Pending<T> {
+	data: T;
+	resolve: (v: any) => void;
+}
+
+interface Live {
+	key: string;
+	session: AgentSession;
+	list: ItemList;
+	status: SessionStatus;
+	title: string;
+	cwd: string;
+	path: string;
+	created: number;
+	approvals: Map<string, Pending<Approval>>;
+	dialogs: Map<string, Pending<Dialog>>;
+	unsubscribe: () => void;
+	lastActive: number;
+	watchers: number;
+	seq: number;
+	current?: { id: string; start: number; firstToken?: number };
+	toolStart: Map<string, number>;
+	deltas: Map<string, { block: number; kind: "text" | "thinking"; text: string }>;
+	deltaTimer?: NodeJS.Timeout;
+	toolOut: Map<string, string>;
+	toolTimer?: NodeJS.Timeout;
+	runHadError: boolean;
+}
+
+const live = new Map<string, Live>();
+let config: Config;
+
+export function initHub(c: Config): void {
+	config = c;
+	setInterval(() => {
+		const now = Date.now();
+		for (const l of live.values()) {
+			if (l.session.isIdle && l.watchers === 0 && !l.approvals.size && !l.dialogs.size && now - l.lastActive > IDLE_DISPOSE_MS) dispose(l.key);
+		}
+	}, 60_000).unref();
+}
+
+export const isLive = (key: string) => live.has(key);
+export const liveKeys = () => [...live.keys()];
+
+/** Paths of sessions created in pi-deck, so the session list can tell them from terminal ones. */
+function rememberDeckSession(p: string): void {
+	const st = loadState();
+	if (st.deckSessions.includes(p)) return;
+	st.deckSessions.push(p);
+	if (st.deckSessions.length > 2000) st.deckSessions.splice(0, st.deckSessions.length - 2000);
+	saveState();
+}
+export const isDeckSession = (p: string) => loadState().deckSessions.includes(path.resolve(p));
+
+function rememberCwd(cwd: string): void {
+	const st = loadState();
+	st.recentCwds = [cwd, ...st.recentCwds.filter((c) => c !== cwd)].slice(0, 12);
+	saveState();
+}
+
+// ---------------------------------------------------------------- create / open
+
+export async function createSession(cwd: string, modelRef?: string): Promise<string> {
+	const dir = path.resolve(cwd || config.workspace);
+	const manager = SessionManager.create(dir);
+	const l = await start(manager, dir, modelRef);
+	rememberCwd(dir);
+	return l.key;
+}
+
+/** Resume a session file in pi-deck (a pi-deck session, or a terminal pi session the user takes over). */
+export async function openSession(file: string): Promise<string> {
+	const key = keyForPath(file);
+	const existing = live.get(key);
+	if (existing) return key;
+	const manager = SessionManager.open(file);
+	const cwd = manager.getCwd() || config.workspace;
+	await start(manager, cwd);
+	return key;
+}
+
+async function start(manager: SessionManager, cwd: string, modelRef?: string): Promise<Live> {
+	const rt = await modelRuntime();
+	let model;
+	if (modelRef) {
+		const [provider, ...rest] = modelRef.split("/");
+		model = rt.getModel(provider!, rest.join("/"));
+		if (!model) throw new Error(`Model ${modelRef} is not configured in pi.`);
+	}
+
+	let self: Live | undefined;
+	const approvalExtension = (pi: any) => {
+		pi.on("tool_call", async (event: any, ctx: any) => {
+			const s = settings(config);
+			if (!s.approvals || !s.approvalTools.includes(event.toolName) || !self) return undefined;
+			const allowed = await askApproval(self, event.toolName, event.input, ctx.signal);
+			return allowed ? undefined : { block: true, reason: DENIED };
+		});
+	};
+
+	const loader = await resourceLoader(cwd, [approvalExtension]);
+	const { session } = await createAgentSession({
+		cwd,
+		model,
+		modelRuntime: rt,
+		resourceLoader: loader,
+		settingsManager: settingsFor(cwd),
+		sessionManager: manager,
+	});
+
+	const file = path.resolve(session.sessionFile ?? manager.getSessionFile() ?? path.join(cwd, `${session.sessionId}.jsonl`));
+	const key = keyForPath(file);
+	const list = new ItemList();
+	for (const e of manager.getBranch()) if (e.type === "message") list.apply((e as any).message, e.id);
+
+	const l: Live = {
+		key,
+		session,
+		list,
+		status: "idle",
+		title: titleOf(session.sessionName, firstUserText(list.items)),
+		cwd,
+		path: file,
+		created: Date.now(),
+		approvals: new Map(),
+		dialogs: new Map(),
+		unsubscribe: () => {},
+		lastActive: Date.now(),
+		watchers: 0,
+		seq: 0,
+		toolStart: new Map(),
+		deltas: new Map(),
+		toolOut: new Map(),
+		runHadError: false,
+	};
+	self = l;
+	live.set(key, l);
+	rememberDeckSession(file);
+
+	l.unsubscribe = session.subscribe((ev: any) => {
+		try {
+			handle(l, ev);
+		} catch (e) {
+			console.error(`[hub] event ${ev?.type} failed:`, e);
+		}
+	});
+	await session.bindExtensions({
+		uiContext: uiContext(l),
+		mode: "rpc",
+		onError: (err: any) => addNotice(l, `Extension error: ${err?.error ?? err?.message ?? err}`, "warning"),
+	});
+	emit({ t: "session", summary: summary(l) });
+	return l;
+}
+
+function firstUserText(items: ChatItem[]): string {
+	const u = items.find((i) => i.kind === "user");
+	return u?.kind === "user" ? u.text : "";
+}
+
+function dispose(key: string): void {
+	const l = live.get(key);
+	if (!l) return;
+	l.unsubscribe();
+	l.session.dispose();
+	live.delete(key);
+}
+
+export function disposeAll(): void {
+	for (const k of [...live.keys()]) dispose(k);
+}
+
+// ---------------------------------------------------------------- state
+
+function setStatus(l: Live, status: SessionStatus): void {
+	if (l.status === status) return;
+	l.status = status;
+	emit({ t: "state", state: state(l) });
+	emit({ t: "session", summary: summary(l) });
+}
+
+function state(l: Live): SessionState {
+	let context: SessionState["context"];
+	let totals: SessionState["totals"];
+	try {
+		const u = l.session.getContextUsage();
+		if (u) context = { tokens: u.tokens, window: u.contextWindow, percent: u.percent };
+		const s = l.session.getSessionStats();
+		totals = { input: s.tokens.input, output: s.tokens.output, cost: s.cost };
+	} catch {
+		/* stats are best effort */
+	}
+	const m = l.session.model;
+	return { key: l.key, status: l.status, model: m ? `${m.provider}/${m.id}` : undefined, context, totals, queued: l.session.pendingMessageCount };
+}
+
+export function summary(l: Live): SessionSummary {
+	const m = l.session.model;
+	return {
+		key: l.key,
+		id: l.session.sessionId,
+		kind: "deck",
+		source: "pi-deck",
+		title: l.title,
+		cwd: l.cwd,
+		path: l.path,
+		modified: l.lastActive,
+		messageCount: l.list.items.filter((i) => i.kind === "user" || i.kind === "assistant").length,
+		status: l.status,
+		model: m ? `${m.provider}/${m.id}` : undefined,
+		followed: true,
+		writable: true,
+		archived: false,
+	};
+}
+
+export function liveSummaries(): SessionSummary[] {
+	return [...live.values()].map(summary);
+}
+
+export function snapshot(key: string): SessionSnapshot | undefined {
+	const l = live.get(key);
+	if (!l) return undefined;
+	flushDeltas(l);
+	return {
+		summary: summary(l),
+		state: state(l),
+		items: l.list.items,
+		approvals: [...l.approvals.values()].map((p) => p.data),
+		dialogs: [...l.dialogs.values()].map((p) => p.data),
+	};
+}
+
+export function watch(key: string, delta: 1 | -1): void {
+	const l = live.get(key);
+	if (l) l.watchers = Math.max(0, l.watchers + delta);
+}
+
+// ---------------------------------------------------------------- events
+
+function nextId(l: Live): string {
+	return `live-${l.created.toString(36)}-${++l.seq}`;
+}
+
+function addNotice(l: Live, text: string, level: "info" | "warning" | "error"): void {
+	const item = l.list.upsert({ kind: "notice", id: nextId(l), text, level, ts: Date.now() });
+	emit({ t: "item", key: l.key, item });
+}
+
+function emitItems(l: Live, items: ChatItem[]): void {
+	for (const item of items) emit({ t: "item", key: l.key, item });
+}
+
+function handle(l: Live, ev: any): void {
+	l.lastActive = Date.now();
+	switch (ev.type) {
+		case "agent_start":
+			l.runHadError = false;
+			setStatus(l, "thinking");
+			break;
+
+		case "message_start": {
+			const m = ev.message;
+			if (m.role === "assistant") {
+				l.current = { id: nextId(l), start: Date.now() };
+				emitItems(l, l.list.apply(m, l.current.id));
+				setStatus(l, "thinking");
+			} else if (m.role === "user" || m.role === "custom" || m.role === "bashExecution") {
+				emitItems(l, l.list.apply(m, nextId(l)));
+				if (m.role === "user" && l.title === "New session") {
+					l.title = titleOf(l.session.sessionName, textOf(m.content));
+					emit({ t: "session", summary: summary(l) });
+				}
+			}
+			break;
+		}
+
+		case "message_update": {
+			const cur = l.current;
+			const a = ev.assistantMessageEvent;
+			if (!cur || !a) break;
+			// Speed counts from the first generated token of any kind, so prefill is not in it.
+			if (a.type.endsWith("_delta")) cur.firstToken ??= Date.now();
+			if (a.type === "text_delta" || a.type === "thinking_delta") {
+				const kind = a.type === "text_delta" ? "text" : "thinking";
+				const item = l.list.get(cur.id);
+				if (item?.kind === "assistant") {
+					const b = item.blocks[a.contentIndex];
+					if (b && (b.type === "text" || b.type === "thinking")) b.text += a.delta;
+					else item.blocks[a.contentIndex] = { type: kind, text: a.delta };
+				}
+				const k = `${cur.id}:${a.contentIndex}`;
+				const d = l.deltas.get(k);
+				if (d) d.text += a.delta;
+				else l.deltas.set(k, { block: a.contentIndex, kind, text: a.delta });
+				l.deltaTimer ??= setTimeout(() => flushDeltas(l), DELTA_FLUSH_MS);
+			} else if (a.type === "toolcall_start" || a.type === "toolcall_end") {
+				flushDeltas(l);
+				emitItems(l, l.list.apply(ev.message, cur.id));
+			}
+			break;
+		}
+
+		case "message_end": {
+			flushDeltas(l);
+			const m = ev.message;
+			if (m.role === "assistant" && l.current) {
+				const cur = l.current;
+				const items = l.list.apply(m, cur.id);
+				const a = items[0];
+				if (a?.kind === "assistant") {
+					const end = Date.now();
+					const out = a.usage?.output ?? 0;
+					const genMs = end - (cur.firstToken ?? cur.start);
+					const watts = averagePower(cur.start, end);
+					a.stats = {
+						ms: end - cur.start,
+						tps: out > 0 && genMs > 200 ? Math.round((out / genMs) * 10_000) / 10 : undefined,
+						wh: watts !== undefined ? Math.round(((watts * (end - cur.start)) / 3_600_000) * 100) / 100 : undefined,
+					};
+					if (a.error && a.error !== "Stopped.") l.runHadError = true;
+				}
+				emitItems(l, items);
+				l.current = undefined;
+			} else if (m.role === "toolResult") {
+				emitItems(l, l.list.apply(m, m.toolCallId));
+			}
+			break;
+		}
+
+		case "tool_execution_start": {
+			l.toolStart.set(ev.toolCallId, Date.now());
+			const prev = l.list.get(ev.toolCallId);
+			const item: ChatItem = {
+				kind: "tool",
+				id: ev.toolCallId,
+				name: ev.toolName,
+				args: ev.args ?? (prev?.kind === "tool" ? prev.args : {}),
+				status: "running",
+				output: "",
+				truncated: false,
+				images: [],
+				ts: prev?.ts ?? Date.now(),
+			};
+			emit({ t: "item", key: l.key, item: l.list.upsert(item) });
+			if (l.status !== "waiting") setStatus(l, "tool");
+			break;
+		}
+
+		case "tool_execution_update": {
+			const text = textOf(ev.partialResult?.content);
+			if (!text) break;
+			l.toolOut.set(ev.toolCallId, text);
+			l.toolTimer ??= setTimeout(() => flushToolOutput(l), TOOL_FLUSH_MS);
+			break;
+		}
+
+		case "tool_execution_end": {
+			flushToolOutput(l);
+			const started = l.toolStart.get(ev.toolCallId);
+			l.toolStart.delete(ev.toolCallId);
+			const prev = l.list.get(ev.toolCallId);
+			const out = clip(textOf(ev.result?.content));
+			const blocked = out.text.startsWith(DENIED);
+			const item: ChatItem = {
+				kind: "tool",
+				id: ev.toolCallId,
+				name: ev.toolName,
+				args: prev?.kind === "tool" ? prev.args : ev.args ?? {},
+				status: blocked ? "blocked" : ev.isError ? "error" : "done",
+				output: out.text,
+				truncated: out.truncated,
+				images: prev?.kind === "tool" ? prev.images : [],
+				durationMs: ev.durationMs ?? (started ? Date.now() - started : undefined),
+				ts: prev?.ts ?? Date.now(),
+			};
+			emit({ t: "item", key: l.key, item: l.list.upsert(item) });
+			if (l.status !== "waiting") setStatus(l, "thinking");
+			break;
+		}
+
+		case "queue_update":
+			emit({ t: "state", state: state(l) });
+			break;
+
+		case "compaction_start":
+			addNotice(l, "Compacting the conversation to free context…", "info");
+			break;
+		case "compaction_end":
+			if (ev.errorMessage) addNotice(l, `Compaction failed: ${ev.errorMessage}`, "warning");
+			break;
+		case "auto_retry_start":
+			addNotice(l, `Model error, retrying (${ev.attempt}/${ev.maxAttempts}): ${ev.errorMessage}`, "warning");
+			break;
+		case "auto_retry_end":
+			if (!ev.success) {
+				l.runHadError = true;
+				addNotice(l, `Gave up after retries: ${ev.finalError ?? "unknown error"}`, "error");
+			}
+			break;
+
+		case "session_info_changed":
+			l.title = titleOf(ev.name, firstUserText(l.list.items));
+			emit({ t: "session", summary: summary(l) });
+			break;
+
+		case "agent_settled": {
+			flushDeltas(l);
+			const failed = l.runHadError && !ev.aborted;
+			setStatus(l, failed ? "error" : "idle");
+			emit({ t: "state", state: state(l) });
+			const last = [...l.list.items].reverse().find((i) => i.kind === "assistant");
+			const text = last?.kind === "assistant" ? last.blocks.filter((b) => b.type === "text").map((b) => (b as any).text).join(" ") : "";
+			if (ev.aborted) break;
+			void notify(config, failed ? "error" : "done", failed ? `Failed: ${l.title}` : l.title, failed ? last?.kind === "assistant" ? last.error ?? "The run failed." : "The run failed." : text || "Finished.", l.key);
+			break;
+		}
+	}
+}
+
+function flushDeltas(l: Live): void {
+	clearTimeout(l.deltaTimer);
+	l.deltaTimer = undefined;
+	if (!l.deltas.size) return;
+	for (const [k, d] of l.deltas) {
+		const id = k.slice(0, k.lastIndexOf(":"));
+		emit({ t: "delta", key: l.key, id, block: d.block, kind: d.kind, text: d.text });
+	}
+	l.deltas.clear();
+}
+
+function flushToolOutput(l: Live): void {
+	clearTimeout(l.toolTimer);
+	l.toolTimer = undefined;
+	for (const [id, text] of l.toolOut) {
+		const out = clip(text);
+		const item = l.list.get(id);
+		if (item?.kind === "tool") {
+			item.output = out.text;
+			item.truncated = out.truncated;
+		}
+		emit({ t: "tool_output", key: l.key, id, output: out.text, truncated: out.truncated });
+	}
+	l.toolOut.clear();
+}
+
+// ---------------------------------------------------------------- prompting
+
+export async function prompt(key: string, text: string, images: { data: string; mimeType: string }[], mode?: "steer" | "followUp"): Promise<void> {
+	const l = live.get(key);
+	if (!l) throw new Error("Session is not open.");
+	l.lastActive = Date.now();
+	const imgs = images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }));
+	const opts: any = { images: imgs.length ? imgs : undefined };
+	if (!l.session.isIdle) opts.streamingBehavior = mode ?? "followUp";
+	// prompt() resolves when the run ends; the request returns as soon as it is accepted.
+	l.session.prompt(text, opts).catch((e: Error) => {
+		addNotice(l, e.message, "error");
+		setStatus(l, "error");
+	});
+}
+
+export async function abort(key: string): Promise<void> {
+	const l = live.get(key);
+	if (!l) return;
+	for (const [id] of l.approvals) resolveApproval(id, false);
+	await l.session.abort();
+	addNotice(l, "Stopped.", "info");
+}
+
+export async function setModel(key: string, modelRef: string): Promise<void> {
+	const l = live.get(key);
+	if (!l) throw new Error("Session is not open.");
+	const rt = await modelRuntime();
+	const [provider, ...rest] = modelRef.split("/");
+	const m = rt.getModel(provider!, rest.join("/"));
+	if (!m) throw new Error(`Model ${modelRef} is not configured in pi.`);
+	await l.session.setModel(m);
+	emit({ t: "state", state: state(l) });
+	emit({ t: "session", summary: summary(l) });
+}
+
+export function commandsFor(key: string) {
+	const l = live.get(key);
+	if (!l) return undefined;
+	const loader = l.session.resourceLoader;
+	const skills = loader.getSkills().skills.map((s) => ({ name: `skill:${s.name}`, description: s.description, source: "skill" as const }));
+	const prompts = loader.getPrompts().prompts.map((p) => ({ name: p.name, description: p.description, source: "prompt" as const, argumentHint: p.argumentHint }));
+	const ext: { name: string; description: string; source: "extension" }[] = [];
+	for (const e of loader.getExtensions().extensions) {
+		for (const [name, c] of e.commands) ext.push({ name, description: (c as any).description ?? "", source: "extension" });
+	}
+	return [...prompts, ...ext, ...skills];
+}
+
+// ---------------------------------------------------------------- approvals and dialogs
+
+const approvalOwner = new Map<string, Live>();
+const dialogOwner = new Map<string, Live>();
+
+function askApproval(l: Live, tool: string, args: unknown, signal?: AbortSignal): Promise<boolean> {
+	const approval: Approval = { id: crypto.randomBytes(8).toString("hex"), sessionKey: l.key, tool, args, created: Date.now() };
+	return new Promise<boolean>((resolve) => {
+		l.approvals.set(approval.id, { data: approval, resolve });
+		approvalOwner.set(approval.id, l);
+		signal?.addEventListener("abort", () => resolveApproval(approval.id, false), { once: true });
+		emit({ t: "approval", approval });
+		setStatus(l, "waiting");
+		const preview = tool === "bash" ? String((args as any)?.command ?? "") : String((args as any)?.path ?? (args as any)?.file_path ?? "");
+		void notify(config, "waiting", `Approve ${tool}?`, `${l.title}: ${preview}`, l.key);
+	});
+}
+
+export function resolveApproval(id: string, allow: boolean): boolean {
+	const l = approvalOwner.get(id);
+	const p = l?.approvals.get(id);
+	if (!l || !p) return false;
+	l.approvals.delete(id);
+	approvalOwner.delete(id);
+	p.resolve(allow);
+	emit({ t: "approval_done", id, sessionKey: l.key });
+	if (!l.approvals.size && !l.dialogs.size) setStatus(l, l.session.isIdle ? "idle" : "tool");
+	return true;
+}
+
+function askDialog(l: Live, d: Omit<Dialog, "id" | "sessionKey" | "created">, opts?: { signal?: AbortSignal; timeout?: number }): Promise<any> {
+	const dialog: Dialog = { ...d, id: crypto.randomBytes(8).toString("hex"), sessionKey: l.key, created: Date.now() };
+	return new Promise((resolve) => {
+		l.dialogs.set(dialog.id, { data: dialog, resolve });
+		dialogOwner.set(dialog.id, l);
+		opts?.signal?.addEventListener("abort", () => resolveDialog(dialog.id, undefined), { once: true });
+		if (opts?.timeout) setTimeout(() => resolveDialog(dialog.id, undefined), opts.timeout).unref();
+		emit({ t: "dialog", dialog });
+		setStatus(l, "waiting");
+		void notify(config, "waiting", dialog.title, `${l.title}${dialog.message ? `: ${dialog.message}` : ""}`, l.key);
+	});
+}
+
+export function resolveDialog(id: string, value: unknown): boolean {
+	const l = dialogOwner.get(id);
+	const p = l?.dialogs.get(id);
+	if (!l || !p) return false;
+	l.dialogs.delete(id);
+	dialogOwner.delete(id);
+	const d = p.data;
+	let v: unknown = undefined;
+	if (d.type === "confirm") v = value === true;
+	else if (d.type === "select") v = typeof value === "string" && d.options?.includes(value) ? value : undefined;
+	else if (typeof value === "string") v = value.slice(0, 10_000);
+	p.resolve(v);
+	emit({ t: "dialog_done", id, sessionKey: l.key });
+	if (!l.approvals.size && !l.dialogs.size) setStatus(l, l.session.isIdle ? "idle" : "thinking");
+	return true;
+}
+
+/** The subset of pi's extension UI that makes sense in a web app; terminal-only calls are no-ops. */
+function uiContext(l: Live): any {
+	const passthrough: any = new Proxy(
+		{},
+		{
+			// theme.fg("accent", text) and friends: return the text unstyled.
+			get: () => (...args: unknown[]) => [...args].reverse().find((a) => typeof a === "string") ?? "",
+		},
+	);
+	const known: Record<string, unknown> = {
+		select: (title: string, options: string[], opts?: any) => askDialog(l, { type: "select", title, options: options.slice(0, 50) }, opts),
+		confirm: (title: string, message: string, opts?: any) => askDialog(l, { type: "confirm", title, message }, opts),
+		input: (title: string, placeholder?: string, opts?: any) => askDialog(l, { type: "input", title, placeholder }, opts),
+		editor: (title: string, prefill?: string) => askDialog(l, { type: "input", title, placeholder: prefill }),
+		notify: (message: string, type?: "info" | "warning" | "error") => addNotice(l, message, type ?? "info"),
+		onTerminalInput: () => () => {},
+		getEditorText: () => "",
+		getAllThemes: () => [],
+		getTheme: () => undefined,
+		setTheme: () => ({ success: false, error: "Themes are not available in pi-deck." }),
+		getToolsExpanded: () => false,
+		getEditorComponent: () => undefined,
+		custom: () => Promise.resolve(undefined),
+		theme: passthrough,
+	};
+	return new Proxy(known, { get: (t, p: string) => (p in t ? t[p] : () => undefined) });
+}
