@@ -119,7 +119,7 @@ async function doctor(): Promise<void> {
 	const ok = (s: string) => lines.push(`  ok    ${s}`);
 	const bad = (s: string) => lines.push(`  FAIL  ${s}`);
 	const [major, minor] = process.versions.node.split(".").map(Number);
-	(major! > 20 || (major === 20 && minor! >= 11) ? ok : bad)(`Node.js ${process.versions.node} (needs 20.11+)`);
+	(major! > 22 || (major === 22 && minor! >= 19) ? ok : bad)(`Node.js ${process.versions.node} (needs 22.19+, like pi)`);
 	try {
 		const c = loadConfig();
 		ok(`config ${paths.config}`);

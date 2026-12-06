@@ -25,7 +25,7 @@ network. See [SECURITY.md](SECURITY.md).
 
 ## Requirements
 
-- Node.js 20.11 or newer
+- Node.js 22.19 or newer (the version pi itself needs)
 - pi set up and working in a terminal (`pi` answers a prompt). pi-deck reads the same
   `~/.pi/agent` folder: models, API keys, skills, extensions.
 - Windows, macOS or Linux

@@ -62,7 +62,7 @@ npm run build       # dist/web, dist/server
 
 ## Conventions
 
-- TypeScript, ESM, Node 20.11+. Server files import siblings with `.ts` extensions (rewritten on
+- TypeScript, ESM, Node 22.19+ (pi SDK requirement). Server files import siblings with `.ts` extensions (rewritten on
   build) and use only erasable syntax, so `node --experimental-strip-types` runs them directly.
 - Tabs, double quotes, `const`, small modules. Comments explain why, not what.
 - UI copy: plain, active, from the user's side ("Push to this device", not "Web Push subscription").
