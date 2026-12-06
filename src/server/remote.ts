@@ -3,11 +3,12 @@
 import { execFile } from "node:child_process";
 import { type Config, saveConfig } from "./config.ts";
 
-function run(cmd: string, args: string[]): Promise<string> {
+function run(cmd: string, args: string[], timeout = 30_000): Promise<string> {
 	return new Promise((resolve, reject) => {
-		execFile(cmd, args, { timeout: 30_000, windowsHide: true }, (err, stdout, stderr) => {
-			if (err) reject(new Error((stderr || err.message).trim()));
-			else resolve(stdout);
+		execFile(cmd, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
+			const out = `${stdout}${stderr}`.trim();
+			if (err) reject(new Error(out || err.message));
+			else resolve(out);
 		});
 	});
 }
@@ -24,7 +25,13 @@ export async function enableRemote(config: Config): Promise<string> {
 	const userId = status?.Self?.UserID;
 	const login = String(status?.User?.[userId]?.LoginName ?? "").toLowerCase();
 
-	await run("tailscale", ["serve", "--bg", "--https=443", `http://127.0.0.1:${config.port}`]);
+	// When Serve or HTTPS is off for the tailnet, tailscale prints an admin URL and waits.
+	const out = await run("tailscale", ["serve", "--bg", "--https=443", `http://127.0.0.1:${config.port}`], 20_000).catch((e: Error) => e.message);
+	if (/not enabled|visit:|https:\/\/login\.tailscale\.com/i.test(out)) {
+		throw new Error(`Tailscale needs one setting first:
+${out}
+Open that link, allow Serve (and HTTPS certificates), then run "pi-deck remote enable" again.`);
+	}
 
 	if (!config.allowedHosts.includes(dns)) config.allowedHosts.push(dns);
 	if (login && !config.remote.allowedLogins.includes(login)) config.remote.allowedLogins.push(login);

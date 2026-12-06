@@ -54,7 +54,7 @@ node dist/server/cli.js --open
 ### Start at login
 
 ```bash
-pi-deck service install     # Windows Scheduled Task, macOS LaunchAgent, or systemd user unit
+pi-deck service install     # Windows Startup folder, macOS LaunchAgent, or systemd user unit
 pi-deck service uninstall
 ```
 

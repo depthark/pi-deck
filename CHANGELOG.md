@@ -18,5 +18,6 @@ First version.
   router with load/unload; NVIDIA GPU; WattLlama power with Wh per answer; configured actions.
 - Voice: browser dictation, and voice messages through a speech-to-text server.
 - π, an animated companion with configurable status lines.
-- Pairing with one-time codes and QR, per-device tokens, Tailscale remote access, login items
+- Pairing with one-time codes and QR, per-device tokens, Tailscale remote access (with the admin
+  link when Serve is still off), login items (no admin rights needed)
   for Windows, macOS and Linux, `pi-deck doctor`.

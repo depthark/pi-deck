@@ -1,4 +1,4 @@
-// Start pi-deck at login: a Scheduled Task on Windows, a LaunchAgent on macOS, a systemd user
+// Start pi-deck at login: the Startup folder on Windows, a LaunchAgent on macOS, a systemd user
 // unit on Linux. All run as the current user; nothing needs admin rights.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { HOME } from "./config.ts";
 
-const NAME = "pi-deck";
+const startupDir = () => path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
 
 function command(): { node: string; script: string } {
 	return { node: process.execPath, script: path.resolve(process.argv[1]!) };
@@ -16,15 +16,14 @@ export function installService(): string {
 	const { node, script } = command();
 	const log = path.join(HOME, "pi-deck.log");
 	if (process.platform === "win32") {
-		// A tiny VBScript starts node without a console window and appends to the log. The task
-		// runs only while the user is logged in, so no password is stored.
-		const launcher = path.join(HOME, "start-hidden.vbs");
+		// A tiny VBScript in the Startup folder starts node without a console window at login.
+		// (A logon Scheduled Task would need admin rights; the Startup folder does not.)
 		const cmd = `cmd.exe /c ""${node}" "${script}" >> "${log}" 2>&1"`;
-		fs.writeFileSync(launcher, `CreateObject("WScript.Shell").Run "${cmd.replace(/"/g, '""')}", 0, False\r\n`);
-		const action = `wscript.exe "${launcher}"`;
-		execFileSync("schtasks", ["/Create", "/F", "/TN", NAME, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", action], { stdio: "pipe" });
-		execFileSync("schtasks", ["/Run", "/TN", NAME], { stdio: "pipe" });
-		return `Scheduled Task "${NAME}" created and started. Log: ${log}`;
+		const launcher = path.join(startupDir(), "pi-deck.vbs");
+		fs.writeFileSync(launcher, `CreateObject("WScript.Shell").Run "${cmd.replace(/"/g, '""')}", 0, False
+`);
+		execFileSync("wscript.exe", [launcher]);
+		return `Starts at login (${launcher}) and is running now. Log: ${log}`;
 	}
 	if (process.platform === "darwin") {
 		const plist = path.join(os.homedir(), "Library", "LaunchAgents", "dev.pi-deck.plist");
@@ -70,9 +69,8 @@ WantedBy=default.target
 
 export function uninstallService(): string {
 	if (process.platform === "win32") {
-		execFileSync("schtasks", ["/Delete", "/F", "/TN", NAME], { stdio: "pipe" });
-		fs.rmSync(path.join(HOME, "start-hidden.vbs"), { force: true });
-		return "Scheduled Task removed.";
+		fs.rmSync(path.join(startupDir(), "pi-deck.vbs"), { force: true });
+		return "Removed from the Startup folder. pi-deck keeps running until you log out or stop it.";
 	}
 	if (process.platform === "darwin") {
 		const plist = path.join(os.homedir(), "Library", "LaunchAgents", "dev.pi-deck.plist");
