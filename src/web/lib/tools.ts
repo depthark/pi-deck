@@ -47,8 +47,15 @@ export function describe(name: string, args: unknown, running: boolean): Step {
 		case "read":
 			return { kind: "read", verb: v("Read", "Reading"), target: path + (a.offset ? ` (from line ${a.offset})` : "") };
 		case "edit": {
-			const e = edits(a);
-			return { kind: "edit", verb: v("Edited", "Editing"), target: path, added: e.reduce((s, x) => s + lines(x.newText), 0), removed: e.reduce((s, x) => s + lines(x.oldText), 0) };
+			// Counted from the line diff: an edit that replaces a whole block changes only some lines.
+			let added = 0;
+			let removed = 0;
+			for (const x of edits(a))
+				for (const l of diffLines(x.oldText, x.newText)) {
+					if (l.t === "add") added++;
+					else if (l.t === "del") removed++;
+				}
+			return { kind: "edit", verb: v("Edited", "Editing"), target: path, added, removed };
 		}
 		case "write":
 			return { kind: "write", verb: v("Wrote", "Writing"), target: path, added: lines(str(a.content)) };

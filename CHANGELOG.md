@@ -24,6 +24,13 @@
   browser dictates. Fixed: browser dictation repeated words.
 - Ctrl/⌘ K jumps to any session. The list shows who is working, waiting or failed, and a dot for
   sessions that changed since you last opened them.
+- Active group on top of the session list (working or waiting), like an agent dashboard.
+- Set-up prompt at the top of the README and the `pi-deck-setup` skill in `agents/skills/`: an
+  agent installs and configures pi-deck step by step. Install from GitHub
+  (`npm install -g github:depthark/pi-deck`; the npm name belongs to another project).
+- Website on GitHub Pages (`docs/`), `npm run demo` for screenshots with made-up sessions, and
+  `docs/competitive-analysis.md`.
+- Fixed: Markdown lists had no bullets or numbers.
 - Fixed: sheets opened from the composer were clipped on wide screens.
 - Fixed: a sideways scrollbar while scrolling back through a long chat.
 - Fixed: a push that went through was reported as failed when git for Windows exited 1.

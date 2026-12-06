@@ -3,6 +3,11 @@
 pi-deck is a web app (PWA) plus a small Node server that drives the pi coding agent through its
 SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 
+**Setting pi-deck up for a user** (install, autostart, pairing, phone through Tailscale,
+integrations) is a separate job: follow the skill
+[`agents/skills/pi-deck-setup/SKILL.md`](agents/skills/pi-deck-setup/SKILL.md). The README's
+setup prompt points agents there. Keep the skill in step with the CLI and the README.
+
 ## Layout
 
 | Path | What |
@@ -20,10 +25,14 @@ SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 | `src/server/gitlab.ts` | GitLab on `forge.ts`: projects, namespaces, project creation (no client secret). |
 | `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
 | `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
+| `src/server/processes.ts` | Programs a finished tool call left running: process-table sampling while tools run, orphans named by the command, Stop (tracked pids only). |
 | `src/server/git.ts` | Folder state for the repo bar, local repositories, clone, new local project, publish, credential helper setup. |
 | `src/server/pi.ts` | SDK access: model runtime, resource loader with the CLI's built-in extensions, status overview. |
 | `src/server/config.ts` | `~/.pi-deck/config.json` (user) and `state.json` (pi-deck, secrets, owner-only). |
-| `src/web/` | React 19 + Vite + Tailwind 4 app. `lib/` holds store, socket, API, media; `components/` the screens. |
+| `src/web/` | React 19 + Vite + Tailwind 4 app. `lib/` holds store, socket, API, media, `tools.ts` (tool calls in words, diffs); `components/` the screens (`Steps.tsx` renders tool calls, `Activity.tsx` the working line, Activity and Changes sheets). |
+| `agents/skills/` | Skills for agents that use pi-deck: `pi-deck-setup` installs and configures it for a user. |
+| `docs/` | GitHub Pages site (`index.html`, `assets/`) and `competitive-analysis.md`. |
+| `scripts/demo.mjs` | `npm run demo`: a separate pi-deck with made-up sessions on port 4399, for screenshots. |
 | `public/` | `sw.js` (push + offline shell), manifest, icons. |
 | `test/` | `node --test` unit tests (run with type stripping, no build). |
 
@@ -67,6 +76,12 @@ SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 - **`cli.ts` imports the server lazily.** `pi-deck git-credential` runs on every push and must
   start fast; keep heavy imports (pi SDK) out of its top level. It must read stdin to the end
   for every operation, or git reports a successful push as failed.
+- **Background processes are stopped only by pid from `processes.ts`'s own tracking**, after
+  checking the start time again (pids are reused). Never kill by name or by a pid from a request.
+- **Sheets render through a portal** (`Sheet` in `ui.tsx`): the composer and header use
+  `backdrop-filter`, which would clip a fixed overlay inside them.
+- **Docs and screenshots carry no personal data.** Use `npm run demo` for screenshots; no real
+  paths, host names, user names or tokens in the repository.
 - **The UI stays universal.** No persona, name or art from any one user's setup in the app. π's
   lines come from `src/web/lib/persona.ts`.
 
@@ -77,6 +92,7 @@ npm run dev         # server (watch) + Vite dev server with proxy
 npm test            # unit tests
 npm run typecheck   # server and web
 npm run build       # dist/web, dist/server
+npm run demo        # separate pi-deck with made-up sessions on :4399
 ```
 
 ## Conventions

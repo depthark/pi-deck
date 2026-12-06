@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>pi-deck · your pi coding agent on your PC and your phone</title>
+<meta name="description" content="pi-deck is an open-source web and phone app for the pi coding agent: live sessions, tool calls as steps with diffs, background programs, sub-agents, push notifications. Runs on your own computer, reachable from your phone through Tailscale.">
+<meta property="og:title" content="pi-deck">
+<meta property="og:description" content="Your pi coding agent, on your PC and your phone. Open source, runs on your own computer.">
+<meta property="og:image" content="https://depthark.github.io/pi-deck/assets/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<style>
+	:root {
+		--bg: #f6f6f8; --surface: #fff; --sunken: #eeeff2; --fg: #15161a; --muted: #5e6270; --faint: #8b8f9c;
+		--line: #e2e3e8; --brand: #6a4cf5; --brand-fg: #fff; --brand-soft: #efebff; --code: #f1f2f5;
+		--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, sans-serif;
+		--mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root { --bg: #0d0e11; --surface: #17181c; --sunken: #0b0c0e; --fg: #eceef2; --muted: #a0a4b0; --faint: #70747f;
+			--line: #262830; --brand: #8d76ff; --brand-fg: #0f0d1a; --brand-soft: #231d3d; --code: #1d1f25; }
+	}
+	* { box-sizing: border-box; }
+	html { -webkit-text-size-adjust: 100%; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
+	a { color: var(--brand); }
+	.wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+	header.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+	.logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--fg); text-decoration: none; }
+	.logo img { width: 34px; height: 34px; border-radius: 9px; }
+	nav.links { display: flex; gap: 4px; }
+	nav.links a { color: var(--muted); text-decoration: none; padding: 10px 12px; border-radius: 10px; font-size: 15px; min-height: 44px; display: inline-flex; align-items: center; }
+	nav.links a:hover { background: var(--sunken); color: var(--fg); }
+	.hero { text-align: center; padding: 48px 0 28px; }
+	.hero h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.06; letter-spacing: -0.03em; margin: 0 0 16px; text-wrap: balance; }
+	.hero p { color: var(--muted); font-size: clamp(17px, 2.2vw, 20px); max-width: 640px; margin: 0 auto 28px; text-wrap: pretty; }
+	.cta { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+	.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 999px; font-weight: 600; text-decoration: none; font-size: 16px; }
+	.btn.primary { background: var(--brand); color: var(--brand-fg); }
+	.btn.ghost { background: var(--sunken); color: var(--fg); }
+	.shot { margin: 40px auto 0; max-width: 1080px; }
+	.shot img { width: 100%; height: auto; display: block; border-radius: 18px; border: 1px solid var(--line); }
+	section { padding: 56px 0 8px; }
+	h2 { font-size: clamp(26px, 3.4vw, 34px); letter-spacing: -0.02em; margin: 0 0 10px; }
+	.lead { color: var(--muted); margin: 0 0 22px; max-width: 720px; }
+	.prompt { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 18px; }
+	.prompt pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.6 var(--mono); color: var(--fg); padding-right: 92px; }
+	.copy { position: absolute; top: 12px; right: 12px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--brand); color: var(--brand-fg); font: 600 14px var(--font); cursor: pointer; }
+	.steps { margin: 14px 0 0; padding-left: 22px; color: var(--muted); }
+	.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+	.card h3 { margin: 0 0 6px; font-size: 17px; }
+	.card p { margin: 0; color: var(--muted); font-size: 15px; }
+	.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; }
+	.duo img { width: 100%; max-width: 330px; justify-self: center; border-radius: 34px; border: 1px solid var(--line); }
+	code, .mono { font-family: var(--mono); font-size: 0.9em; background: var(--code); padding: 0.1em 0.35em; border-radius: 6px; }
+	pre.block { background: var(--code); border-radius: 14px; padding: 16px 18px; overflow-x: auto; font: 14.5px/1.6 var(--mono); margin: 0 0 12px; }
+	ul.plain { padding-left: 20px; color: var(--muted); }
+	ul.plain li { margin: 6px 0; }
+	ul.plain b { color: var(--fg); }
+	footer { padding: 56px 0 48px; color: var(--faint); font-size: 14px; text-align: center; }
+	@media (max-width: 760px) { .duo { grid-template-columns: 1fr; } nav.links a.hide-s { display: none; } .prompt pre { padding-right: 0; padding-top: 44px; } }
+	:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+	@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+	<header class="top">
+		<a class="logo" href="./"><img src="assets/icon.svg" alt="">pi-deck</a>
+		<nav class="links" aria-label="Main">
+			<a href="#setup">Set up</a>
+			<a class="hide-s" href="#features">Features</a>
+			<a class="hide-s" href="#security">Security</a>
+			<a href="https://github.com/depthark/pi-deck">GitHub</a>
+		</nav>
+	</header>
+
+	<main>
+		<div class="hero">
+			<h1>Your pi coding agent,<br>on your PC and your phone.</h1>
+			<p>pi-deck is an open-source app for the <a href="https://github.com/earendil-works/pi">pi coding agent</a>. Follow every step the agent takes, answer it from anywhere, and get a push when it is done. It runs on your own computer; your phone reaches it through your private Tailscale network.</p>
+			<div class="cta">
+				<a class="btn primary" href="#setup">Set it up in one prompt</a>
+				<a class="btn ghost" href="https://github.com/depthark/pi-deck">View on GitHub</a>
+			</div>
+		</div>
+		<div class="shot"><img src="assets/hero.png" width="1600" height="900" alt="pi-deck on a laptop and a phone: the session list, a chat with steps, a diff and test output."></div>
+
+		<section id="setup">
+			<h2>Set it up with your agent</h2>
+			<p class="lead">Give this prompt to pi (or any coding agent) on the computer where pi runs. It installs pi-deck, starts it at login, pairs your browser and, if you want, your phone. It asks before every change and tells you exactly what to tap.</p>
+			<div class="prompt">
+				<button class="copy" type="button" data-copy="setup-prompt">Copy</button>
+				<pre id="setup-prompt">Set up pi-deck for me on this computer. Read the setup skill at
+https://raw.githubusercontent.com/depthark/pi-deck/main/agents/skills/pi-deck-setup/SKILL.md
+and follow it step by step: check what is already done, ask me before you install or change
+anything, tell me exactly what to tap when a step needs me (Tailscale, my phone), and never
+show me tokens or secrets. Finish with pi-deck doctor and a short summary.</pre>
+			</div>
+			<p class="lead" style="margin-top:22px">Or by hand: Node.js 22.19+, pi working in a terminal, then</p>
+			<pre class="block">npm install -g github:depthark/pi-deck
+pi-deck service install     # start at login
+pi-deck pair                # pair this browser</pre>
+			<p class="lead">For your phone: Tailscale on both devices, then <code>pi-deck remote enable</code>. The <a href="https://github.com/depthark/pi-deck#use-it-on-your-phone">README</a> has every step.</p>
+		</section>
+
+		<section id="features">
+			<h2>Everything the agent does, in plain view</h2>
+			<p class="lead">pi-deck uses pi's own SDK, so your models, skills, extensions and MCP servers work exactly as in the terminal.</p>
+			<div class="grid">
+				<div class="card"><h3>Steps, not logs</h3><p>Every tool call reads as one line: "Edited src/app.ts +4 −1", "Ran npm test". Open it for a diff, a terminal view or the output.</p></div>
+				<div class="card"><h3>Changes at a glance</h3><p>The files changed since the last commit, with diffs and new files, one tap from the chat.</p></div>
+				<div class="card"><h3>Background work</h3><p>Programs the agent left running, like a dev server, are listed with a Stop button. Sub-agents show their task and answer.</p></div>
+				<div class="card"><h3>Every session, live</h3><p>Sessions from pi-deck, from pi in a terminal and from other programs that use pi, with who is working, waiting or done.</p></div>
+				<div class="card"><h3>Push when it matters</h3><p>Finished, failed or needs you: a push to your phone, but not for the chat you are looking at.</p></div>
+				<div class="card"><h3>Repositories</h3><p>Pick a GitHub or GitLab repository, a local folder or a new project. Branches, and a new repository with one push.</p></div>
+				<div class="card"><h3>Voice and pictures</h3><p>Speak a message (your own speech-to-text server or the browser), send photos, see the screenshots the agent saves.</p></div>
+				<div class="card"><h3>Local models</h3><p>llama.cpp server or router status, load and unload models, GPU and power readings.</p></div>
+			</div>
+		</section>
+
+		<section>
+			<div class="duo">
+				<div>
+					<h2>Made for the phone, too</h2>
+					<p class="lead">Add pi-deck to your Home Screen and it behaves like an app: the session list with live states, steps you can open with a thumb, approvals and questions from the agent, and voice input.</p>
+					<p class="lead">Ctrl/⌘ K on a keyboard jumps to any session. Pin, rename and color the ones you keep coming back to.</p>
+				</div>
+				<img src="assets/phone-list.png" width="390" height="844" alt="The session list on a phone: an active session, a pinned one and others grouped by source.">
+			</div>
+		</section>
+
+		<section id="security">
+			<h2>Your machine, your network</h2>
+			<ul class="plain">
+				<li><b>Listens on 127.0.0.1 only.</b> Remote access goes through <code>tailscale serve</code>, HTTPS inside your tailnet; no cloud service in between.</li>
+				<li><b>Every device is paired</b> with a one-time code and has its own token, which you can revoke.</li>
+				<li><b>GitHub and GitLab tokens stay on your computer</b>; git gets them through a credential helper, never in the agent's environment.</li>
+				<li><b>Model output is untrusted</b>: Markdown is sanitized, remote images are not loaded, a strict Content-Security-Policy applies.</li>
+			</ul>
+			<p class="lead">Details in <a href="https://github.com/depthark/pi-deck/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+		</section>
+	</main>
+
+	<footer>
+		MIT licensed. pi-deck is an independent project, not affiliated with the authors of pi.
+		<br><a href="https://github.com/depthark/pi-deck">github.com/depthark/pi-deck</a>
+	</footer>
+</div>
+<script>
+	for (const b of document.querySelectorAll("[data-copy]")) {
+		b.addEventListener("click", async () => {
+			const text = document.getElementById(b.dataset.copy).textContent;
+			try {
+				await navigator.clipboard.writeText(text);
+				b.textContent = "Copied";
+			} catch {
+				getSelection().selectAllChildren(document.getElementById(b.dataset.copy));
+				b.textContent = "Selected";
+			}
+			setTimeout(() => (b.textContent = "Copy"), 1600);
+		});
+	}
+</script>
+</body>
+</html>

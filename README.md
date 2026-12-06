@@ -4,13 +4,41 @@ A web control deck for the [pi coding agent](https://github.com/earendil-works/p
 from a browser on your PC or from your phone: full messages, live tool calls, approvals, push
 notifications and the state of your machine, in one app that installs to your Home Screen.
 
+**[Website](https://depthark.github.io/pi-deck/)** ·
+[Set it up](#set-it-up-with-your-agent) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+![pi-deck on a laptop and a phone: the session list, a chat with steps and a diff](docs/assets/hero.png)
+
+## Set it up with your agent
+
+The easiest way: give this prompt to pi (or any coding agent) **on the computer where pi runs**.
+It installs pi-deck, starts it at login, pairs your browser and, if you want, your phone, and
+asks you before every change.
+
+```text
+Set up pi-deck for me on this computer. Read the setup skill at
+https://raw.githubusercontent.com/depthark/pi-deck/main/agents/skills/pi-deck-setup/SKILL.md
+and follow it step by step: check what is already done, ask me before you install or change
+anything, tell me exactly what to tap when a step needs me (Tailscale, my phone), and never
+show me tokens or secrets. Finish with pi-deck doctor and a short summary.
+```
+
+Prefer doing it yourself? Follow [Install](#install) and [Use it on your phone](#use-it-on-your-phone)
+below; the skill is the same steps in order.
+
+## What you get
+
 pi-deck runs on the same computer as pi and uses pi's own SDK, so your models, skills, extensions,
 MCP servers and settings work exactly as they do in the terminal.
 
-- **Chat with full output.** Streaming answers, Markdown and code, every tool call with its
-  arguments and output, reasoning on demand, images in and out, stop and steer. Screenshots and
-  pictures the agent saves show up in the chat: pi-deck picks up image files a reply or a tool
-  names, and PNGs a tool prints as base64.
+- **Chat with full output.** Streaming answers, Markdown and code, reasoning on demand, images in
+  and out, stop and steer. Tool calls read as steps ("Edited src/app.ts +4 −1", "Ran npm test")
+  that open for a diff, a terminal view or the output. Screenshots and pictures the agent saves
+  show up in the chat.
+- **See what runs.** Sub-agents as cards with their task and answer; programs the agent left
+  running in the background (a dev server, a watcher) under **Activity**, with Stop; a working
+  line with the time and the current step.
+- **Changes.** The files changed since the last commit, with diffs, one tap from the chat.
 - **Every session in one list.** Sessions you start in pi-deck, sessions from `pi` in a terminal,
   and sessions of other programs that use pi (for example a chat bot) shown live as they run.
   Pin, rename and color sessions (the ⋯ button in the list or in the chat header).
@@ -21,7 +49,10 @@ MCP servers and settings work exactly as they do in the terminal.
   your phone.
 - **Status.** Models, skills, extensions and MCP servers, plus a llama.cpp server or router
   (load and unload models), the GPU and WattLlama power readings when they are there.
-- **Voice.** Dictation in the browser, and voice messages through any Whisper-compatible server.
+- **Voice.** One microphone button: speech to text on your own server (any Whisper-compatible
+  endpoint), or the browser's dictation.
+- **Find things fast.** Ctrl/⌘ K jumps to any session; the list shows which agents work, wait
+  for you or failed, and which sessions changed since you looked.
 - **Repositories.** Pick where a session works from a list under the chat: your GitHub and
   GitLab repositories (cloned on first use), git folders in your workspace, or a new local
   project. Switch or create branches, and turn a local folder into a new repository with one push.
@@ -41,20 +72,22 @@ network. See [SECURITY.md](SECURITY.md).
 ## Install
 
 ```bash
-npm install -g pi-deck
+npm install -g github:depthark/pi-deck
 pi-deck --open
 ```
+
+npm builds pi-deck from this repository (a minute). Note that the name `pi-deck` on the npm
+registry belongs to a different project: install from GitHub as above.
 
 The first start creates `~/.pi-deck/config.json` and prints a one-time pairing code. `--open`
 opens the browser with the code filled in. pi-deck now runs on <http://127.0.0.1:4317>.
 
-From source instead:
+From a clone instead:
 
 ```bash
 git clone https://github.com/depthark/pi-deck.git
 cd pi-deck
-npm install
-npm run build
+npm install            # also builds
 node dist/server/cli.js --open
 ```
 
@@ -70,15 +103,17 @@ The log is `~/.pi-deck/pi-deck.log` (Linux: `journalctl --user -u pi-deck`).
 ## Use it on your phone
 
 1. Install Tailscale on the PC and the phone, sign in to the same account, and turn on
-   MagicDNS and HTTPS certificates in the Tailscale admin console.
+   MagicDNS and HTTPS certificates in the Tailscale admin console
+   (<https://login.tailscale.com/admin/dns>).
 2. On the PC:
 
    ```bash
    pi-deck remote enable    # runs `tailscale serve` and allows your tailnet name and login
    ```
 
-   Restart pi-deck, then run `pi-deck pair`, or open **Settings → Devices → Add** in the PC
-   browser. It shows a QR code.
+   If Tailscale answers "Serve is not enabled" with a link, open it (signed in with the account
+   this PC is in) and approve, then run the command again. Restart pi-deck, then run
+   `pi-deck pair`, or open **Settings → Devices → Add** in the PC browser. It shows a QR code.
 3. Scan the QR code with the phone. The page opens over HTTPS inside your tailnet.
 4. iPhone: tap **Share → Add to Home Screen** and open pi-deck from the Home Screen. Then turn on
    **Settings → Notifications → Push to this device**. (iOS allows web push only for apps added
@@ -133,8 +168,8 @@ Notifications, approvals and π's personality are set in the app (**Settings**) 
 [faster-whisper-server](https://github.com/fedirz/faster-whisper-server), whisper.cpp's server or
 OpenAI itself (`"apiKeyEnv": "OPENAI_API_KEY"`). With `"format": "raw"` pi-deck instead posts the
 audio as the request body and expects `{ "text": "…" }`. Recordings are kept in memory only and
-never written to disk. Dictation (the microphone button) needs no server: it uses the browser's
-speech recognition.
+never written to disk. With `stt` set, the microphone button records and transcribes, which also
+works in iPhone Home Screen apps; without it, the button uses the browser's speech recognition.
 
 ### Notifications from your scripts
 
@@ -229,7 +264,10 @@ npm run build        # dist/web + dist/server
 ```
 
 Set `PI_DECK_HOME` to a scratch folder to keep a development config apart from your real one.
-See [AGENTS.md](AGENTS.md) for the architecture.
+`npm run demo` starts a separate pi-deck on <http://127.0.0.1:4399> with made-up sessions (for
+screenshots and UI work; nothing of yours is shown). See [AGENTS.md](AGENTS.md) for the
+architecture and [docs/competitive-analysis.md](docs/competitive-analysis.md) for how pi-deck
+compares to other agent interfaces.
 
 ## License
 

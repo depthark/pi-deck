@@ -254,6 +254,16 @@ button:disabled {
 .md ol {
 	padding-left: 1.4em;
 }
+/* Tailwind's reset removes list markers; Markdown lists need them back. */
+.md ul {
+	list-style: disc;
+}
+.md ol {
+	list-style: decimal;
+}
+.md li::marker {
+	color: var(--faint);
+}
 .md li + li {
 	margin-top: 0.2em;
 }

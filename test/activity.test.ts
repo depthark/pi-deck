@@ -18,7 +18,7 @@ test("tool calls read as steps", () => {
 	assert.equal(tools.describe("bash", { command: "npm   test" }, true).verb, "Running");
 	assert.equal(tools.describe("bash", { command: "npm   test" }, true).target, "npm test");
 	const e = tools.describe("edit", { path: "x", edits: [{ oldText: "a\nb", newText: "a\nc\nd" }] }, false);
-	assert.deepEqual([e.verb, e.added, e.removed], ["Edited", 3, 2]);
+	assert.deepEqual([e.verb, e.added, e.removed], ["Edited", 2, 1], "counted from the diff: a stays");
 	assert.equal(tools.describe("edit", { path: "x", edits: JSON.stringify([{ oldText: "a", newText: "b" }]) }, false).added, 1, "edits sent as a JSON string");
 	assert.equal(tools.describe("subagent", { task: "Review the diff" }, false).kind, "agent");
 	assert.equal(tools.describe("mcp_thing", { q: "hello" }, false).kind, "other");

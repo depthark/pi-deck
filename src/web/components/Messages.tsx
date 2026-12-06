@@ -87,7 +87,8 @@ const AssistantMessage = memo(function AssistantMessage({ item }: { item: Extrac
 			{(text || (item.streaming && !thinking)) && <Markdown text={text} streaming={item.streaming} />}
 			<Gallery images={images} alt="From the agent" />
 			{item.error && <p className={`text-[14px] ${item.error === "Stopped." ? "text-muted" : "text-bad"}`}>{item.error}</p>}
-			{!item.streaming && (meta.length > 0 || text) && (
+			{/* Tokens and copy belong to answers, not to the notes between tool calls. */}
+			{!item.streaming && !item.blocks.some((b) => b.type === "toolCall") && (meta.length > 0 || text) && (
 				<div className="flex flex-wrap items-center gap-x-3 text-[12px] text-faint tabular-nums opacity-80 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
 					{meta.length > 0 && <span>{meta.join(" · ")}</span>}
 					{text && <CopyButton text={text} />}

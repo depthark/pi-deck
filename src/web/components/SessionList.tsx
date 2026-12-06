@@ -83,8 +83,11 @@ export function SessionList({ activeKey }: { activeKey?: string }) {
 
 	const groups = useMemo(() => {
 		const all = Object.values(sessions).sort((a, b) => b.modified - a.modified);
-		const pinned = all.filter((s) => s.pinned);
-		const current = all.filter((s) => !s.archived && !s.pinned);
+		// Sessions that work or wait for you come first, like an agent dashboard; then pinned ones.
+		const working = (s: SessionSummary) => s.status === "thinking" || s.status === "tool" || s.status === "waiting";
+		const active = all.filter(working);
+		const pinned = all.filter((s) => s.pinned && !working(s));
+		const current = all.filter((s) => !s.archived && !s.pinned && !working(s));
 		const bySource = new Map<string, SessionSummary[]>();
 		for (const s of current) {
 			const g = s.source === "pi" ? "Terminal" : s.source;
@@ -92,9 +95,10 @@ export function SessionList({ activeKey }: { activeKey?: string }) {
 		}
 		const order = (g: string) => (g === "pi-deck" ? 0 : g === "Terminal" ? 2 : 1);
 		return {
+			active,
 			pinned,
 			live: [...bySource.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0])),
-			old: all.filter((s) => s.archived && !s.pinned),
+			old: all.filter((s) => s.archived && !s.pinned && !working(s)),
 		};
 	}, [sessions]);
 
@@ -129,8 +133,14 @@ export function SessionList({ activeKey }: { activeKey?: string }) {
 					) : (
 						<Empty title="No matches">Nothing in your sessions contains “{q}”.</Empty>
 					)
-				) : groups.pinned.length || groups.live.length || groups.old.length ? (
+				) : groups.active.length || groups.pinned.length || groups.live.length || groups.old.length ? (
 					<>
+						{groups.active.length > 0 && (
+							<section className="mt-2">
+								<h2 className="px-3 pt-2 pb-1 text-[13px] font-medium text-muted">Active</h2>
+								<ul className="flex flex-col">{groups.active.map(row)}</ul>
+							</section>
+						)}
 						{groups.pinned.length > 0 && (
 							<section className="mt-2">
 								<h2 className="px-3 pt-2 pb-1 text-[13px] font-medium text-muted">Pinned</h2>

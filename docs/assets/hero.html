@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Source of hero.png and og.png: open with ?og for the social card, screenshot at 1600x900 / 1200x630. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pi-deck hero</title>
+<style>
+	html, body { margin: 0; }
+	body {
+		width: 1600px; height: 900px; overflow: hidden; position: relative;
+		background:
+			radial-gradient(900px 520px at 78% 18%, rgb(141 118 255 / 0.28), transparent 70%),
+			radial-gradient(700px 480px at 8% 92%, rgb(61 214 140 / 0.10), transparent 70%),
+			#0d0e11;
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+	}
+	.desk {
+		position: absolute; left: 70px; top: 70px; width: 1240px;
+		border-radius: 16px; overflow: hidden;
+		border: 1px solid rgb(255 255 255 / 0.09);
+		box-shadow: 0 30px 80px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.4);
+		background: #17181c;
+	}
+	.bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #121316; border-bottom: 1px solid rgb(255 255 255 / 0.06); }
+	.bar i { width: 11px; height: 11px; border-radius: 50%; background: #2a2c33; display: block; }
+	.desk img { display: block; width: 100%; }
+	.phone {
+		position: absolute; right: 70px; bottom: 40px; width: 330px;
+		padding: 11px; border-radius: 52px; background: #050506;
+		box-shadow: 0 30px 70px rgb(0 0 0 / 0.6), inset 0 0 0 1.5px rgb(255 255 255 / 0.14);
+	}
+	.phone img { display: block; width: 100%; border-radius: 42px; }
+	.og body, body.og { width: 1200px; height: 630px; }
+	body.og .desk { left: 56px; top: 190px; width: 800px; }
+	body.og .phone { right: 56px; bottom: -120px; width: 260px; }
+	body.og h1 { position: absolute; left: 56px; top: 34px; margin: 0; color: #eceef2; font-size: 64px; letter-spacing: -0.03em; font-weight: 700; }
+	body.og p { position: absolute; left: 58px; top: 116px; margin: 0; color: #a0a4b0; font-size: 26px; }
+	body:not(.og) h1, body:not(.og) p { display: none; }
+</style>
+</head>
+<body>
+	<h1>pi-deck</h1>
+	<p>Your pi coding agent, on your PC and your phone.</p>
+	<div class="desk"><div class="bar"><i></i><i></i><i></i></div><img src="desktop.png" alt=""></div>
+	<div class="phone"><img src="phone.png" alt=""></div>
+	<script>if (location.search.includes("og")) document.body.classList.add("og");</script>
+</body>
+</html>
