@@ -48,7 +48,9 @@ const own = new Set<number>();
 function run(cmd: string, args: string[]): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const child = execFile(cmd, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 15_000 }, (err, out) => {
-			if (child.pid) own.delete(child.pid);
+			// Kept for a minute: `ps` lists itself, and the table is read after it has exited.
+			const pid = child.pid;
+			if (pid) setTimeout(() => own.delete(pid), 60_000).unref();
 			if (err) reject(err);
 			else resolve(out);
 		});
