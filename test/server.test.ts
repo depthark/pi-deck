@@ -108,3 +108,59 @@ test("push subscriptions only go to known push services", () => {
 	assert.equal(notify.addSubscription("d", { endpoint: "https://web.push.apple.com/abc", keys }), null);
 	assert.equal(notify.addSubscription("d", { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys }), null);
 });
+
+test("pictures in tool output become chat images; base64 is taken out of the text", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-deck-img-"));
+	const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4b80000000049454e44ae426082", "hex");
+	fs.writeFileSync(path.join(dir, "shot.png"), png);
+	fs.writeFileSync(path.join(dir, "notes.txt"), "x");
+
+	const abs = wire.mediaOf(undefined, undefined, `Saved to ${path.join(dir, "shot.png")}. Also missing.png and ${path.join(dir, "notes.txt")}`);
+	assert.equal(abs.images.length, 1);
+	assert.match(abs.images[0]!, /^\/api\/img\//);
+	const rel = wire.mediaOf(undefined, dir, `{"path":"shot.png"}`);
+	assert.deepEqual(rel.images, abs.images, "relative to the session folder, same file same URL");
+	const json = wire.mediaOf(undefined, undefined, JSON.stringify({ path: path.join(dir, "shot.png") }));
+	assert.equal(json.images.length, 1, "Windows paths escaped inside JSON");
+
+	const b64 = png.toString("base64").padEnd(1200, "A");
+	const inline = wire.mediaOf(undefined, undefined, `{"ok":true,"data":"${b64}"}`);
+	assert.equal(inline.images.length, 1);
+	assert.equal(inline.text.includes(b64.slice(0, 50)), false);
+	assert.match(inline.text, /\[image\]/);
+	assert.deepEqual(wire.mediaOf(undefined, undefined, "a.png is not here, nor C:\nope\b.jpg").images, []);
+});
+
+test("a reply that names a picture shows it; a streaming one does not yet", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-deck-img-"));
+	fs.writeFileSync(path.join(dir, "cat.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+	const list = new wire.ItemList(dir);
+	const msg = (stopReason: string) => ({ role: "assistant", content: [{ type: "text", text: "Here it is:\ncat.png" }], stopReason, timestamp: 1 });
+	const [streaming] = list.apply(msg("pending"), "a1");
+	assert.deepEqual(streaming?.kind === "assistant" && streaming.images, []);
+	const [done] = list.apply(msg("stop"), "a1");
+	assert.equal(done?.kind === "assistant" && done.images?.length, 1);
+});
+
+test("session names, pins and colors are kept by session id", async () => {
+	const meta = await import("../src/server/meta.ts");
+	const base = { key: "file:x", id: "s-1", kind: "external", source: "pi", title: "Fix the build", cwd: "", modified: 1, messageCount: 2, status: "idle", followed: false, writable: false, archived: false } as const;
+	meta.setMeta("s-1", { title: "  Release   notes ", pinned: true, color: "blue" });
+	assert.deepEqual([meta.decorate(base).title, meta.decorate(base).pinned, meta.decorate(base).color], ["Release notes", true, "blue"]);
+	meta.setMeta("s-1", { color: "chartreuse" });
+	assert.equal(meta.decorate(base).color, undefined, "unknown colors are dropped");
+	meta.setMeta("s-1", { title: "", pinned: false });
+	assert.equal(meta.decorate(base).title, "Fix the build");
+	assert.equal(config.loadState().sessionMeta["s-1"], undefined, "nothing left: the entry goes");
+});
+
+test("no notification for a session someone is looking at", async () => {
+	notify.setViewing(null, "deck:a");
+	notify.setViewing(null, "deck:a");
+	assert.equal(await notify.notify(cfg(), "done", "Done", "x", "deck:a"), null);
+	notify.setViewing("deck:a", null);
+	assert.equal(await notify.notify(cfg(), "done", "Done", "x", "deck:a"), null, "a second window still shows it");
+	notify.setViewing("deck:a", "deck:b");
+	assert.ok(await notify.notify(cfg(), "done", "Done", "x", "deck:a"));
+	assert.equal(await notify.notify(cfg(), "waiting", "Approve?", "x", "deck:b"), null);
+});

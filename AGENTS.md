@@ -13,10 +13,13 @@ SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 | `src/server/auth.ts` | Pairing codes, device tokens, Host / Tailscale / Origin checks. |
 | `src/server/hub.ts` | Sessions pi-deck runs: create/open, SDK event → chat items, approvals, extension dialogs, notifications. |
 | `src/server/watcher.ts` | Every session file on disk (pi's folder + `config.watch`): polling, incremental reads, search, relays. |
-| `src/server/wire.ts` | pi messages → `ChatItem`s (shared by hub and watcher), image store, clipping. |
-| `src/server/notify.ts` | Notification history, Web Push (VAPID), subscription checks. |
+| `src/server/wire.ts` | pi messages → `ChatItem`s (shared by hub and watcher), image store, images found in text (file paths, base64), clipping. |
+| `src/server/notify.ts` | Notification history, Web Push (VAPID), subscription checks; no notification for a session open in a visible window. |
 | `src/server/integrations.ts` | llama.cpp, nvidia-smi, WattLlama, speech to text, configured actions. |
-| `src/server/gitlab.ts` | GitLab OAuth (code + PKCE, own app per install), token refresh, projects, namespaces, project creation. |
+| `src/server/forge.ts` | What GitHub and GitLab share: OAuth (code + PKCE, own app per install), token storage and serialized refresh, API calls, clone URL and credential host checks. |
+| `src/server/gitlab.ts` | GitLab on `forge.ts`: projects, namespaces, project creation (no client secret). |
+| `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
+| `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
 | `src/server/git.ts` | Folder state for the repo bar, local repositories, clone, new local project, publish, credential helper setup. |
 | `src/server/pi.ts` | SDK access: model runtime, resource loader with the CLI's built-in extensions, status overview. |
 | `src/server/config.ts` | `~/.pi-deck/config.json` (user) and `state.json` (pi-deck, secrets, owner-only). |
@@ -47,14 +50,17 @@ SDK (`@earendil-works/pi-coding-agent`). Read this before changing code.
 - **No shell.** Actions run with `spawn(..., { shell: false })`. Never build a command string.
 - **Model output is untrusted.** Markdown goes through DOMPurify; remote images are dropped;
   links get `rel="noopener noreferrer nofollow"`.
-- **Server-side fetches go only to configured URLs** (llama.cpp, WattLlama, STT, relays), the connected GitLab instance, or
+- **Server-side fetches go only to configured URLs** (llama.cpp, WattLlama, STT, relays), the connected GitHub / GitLab instance, or
   known push services (`PUSH_HOSTS` in `notify.ts`).
 - **Recordings never touch disk.** Audio for speech to text stays in memory.
-- **GitLab tokens stay on the server.** They live in `state.json`, go to git only through
+- **GitHub and GitLab tokens stay on the server** (and the GitHub client secret). They live in `state.json`, go to git only through
   `POST /api/git/credential` (CLI device on loopback, connected host only), and never into the
   agent's environment, a remote URL, a log or a response to the browser. Clone URLs from the API
   must be on the connected instance. Refreshes are serialized because GitLab rotates refresh
-  tokens.
+  tokens. A forge is a `Forge` (`forge.ts`); add one there and in `git.FORGES`, not in the routes.
+- **Images named in text are read from disk** (`mediaOf` in `wire.ts`): only existing raster
+  files (png, jpeg, webp, gif) up to 15 MB, at most 6 per item, served from the in-memory store
+  by content hash. Never serve a path directly.
 - **git runs without a shell**, with prompts off, and user input (branch names, URLs, paths) only
   after `--` or validated (`check-ref-format`, `folderName`). Branch switches and publishing
   only while the session is idle.

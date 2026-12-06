@@ -1,13 +1,23 @@
 // Git for the folder picker and the repo bar: what a folder is (branch, remote, changes), local
-// repositories in the workspace, cloning GitLab projects, new local projects, publishing a folder
-// as a new GitLab project, and the credential helper that lets the agent's own `git push` work.
+// repositories in the workspace, cloning GitLab and GitHub repositories, new local projects,
+// publishing a folder as a new repository, and the credential helper that lets the agent's own
+// `git push` work.
 // git always runs without a shell, with prompts off, and with user input only after `--`.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LocalRepo, RepoInfo } from "../shared/protocol.ts";
-import * as gitlab from "./gitlab.ts";
+import type { ForgeId, LocalRepo, RepoInfo } from "../shared/protocol.ts";
+import { type Forge, ForgeError, slug, type Visibility } from "./forge.ts";
+import { github } from "./github.ts";
+import { gitlab } from "./gitlab.ts";
+
+export const FORGES: Record<ForgeId, Forge> = { gitlab, github };
+
+export function forgeOf(id: unknown): Forge {
+	if (typeof id !== "string" || !Object.hasOwn(FORGES, id)) throw new ForgeError(400, "Unknown provider. Use gitlab or github.");
+	return FORGES[id as ForgeId];
+}
 
 export class GitError extends Error {
 	status: number;
@@ -67,13 +77,18 @@ function describeRemote(url: string): RepoInfo["remote"] {
 	const clean = redact(url);
 	const key = remoteKey(clean);
 	const host = key?.split("/")[0] ?? "";
-	let gl = false;
+	// With the port for http(s) remotes: two instances can share a host name.
+	let web: string | undefined;
 	try {
-		gl = host === new URL(gitlab.baseUrl()).hostname.toLowerCase() || host.includes("gitlab");
+		web = /^https?:\/\//i.test(clean) ? new URL(clean).host.toLowerCase() : undefined;
 	} catch {
-		/* no base */
+		/* not a URL */
 	}
-	return { url: clean, host, web: key ? `https://${key}` : undefined, gitlab: gl };
+	const forge = Object.values(FORGES).find((f) => {
+		const b = new URL(f.client.baseUrl());
+		return (web ? web === b.host.toLowerCase() : host === b.hostname.toLowerCase()) || host.includes(f.id);
+	})?.id;
+	return { url: clean, host, web: key ? `https://${key}` : undefined, forge };
 }
 
 function originFromConfig(dir: string): string | undefined {
@@ -174,13 +189,7 @@ export function localRepos(workspace: string): LocalRepo[] {
 
 /** Folder name from what the user typed: letters, digits, dot, dash, underscore. */
 export function folderName(raw: string): string {
-	const n = raw
-		.trim()
-		.normalize("NFKD")
-		.replace(/[̀-ͯ]/g, "")
-		.replace(/[^A-Za-z0-9._-]+/g, "-")
-		.replace(/^[-.]+|[-.]+$/g, "")
-		.slice(0, 80);
+	const n = slug(raw);
 	if (!n || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n)) throw new GitError("Choose a name with letters or digits.");
 	return n;
 }
@@ -200,11 +209,9 @@ export async function newLocalProject(workspace: string, raw: string): Promise<s
 	return dir;
 }
 
-// ---------------------------------------------------------------- GitLab
+// ---------------------------------------------------------------- GitLab and GitHub
 
-function helperKey(): string {
-	return `credential.${new URL(gitlab.baseUrl()).origin}.helper`;
-}
+const helperKey = (f: Forge) => `credential.${f.client.gitOrigin()}.helper`;
 
 /** `!"node" "cli.js" git-credential`; git runs it through sh, so forward slashes and quotes. */
 export function helperCommand(): string {
@@ -213,40 +220,41 @@ export function helperCommand(): string {
 }
 
 /** The empty entry clears helpers from system and global config for this host (Git Credential
- *  Manager would otherwise pop up a login window), then pi-deck answers. */
-export async function configureHelper(root: string): Promise<void> {
-	const key = helperKey();
+ *  Manager or gh would otherwise answer, or pop up a login window), then pi-deck answers. */
+export async function configureHelper(root: string, f: Forge): Promise<void> {
+	const key = helperKey(f);
 	await git(["config", "--local", "--unset-all", key], root).catch(() => {});
 	await git(["config", "--local", "--add", key, ""], root);
 	await git(["config", "--local", "--add", key, helperCommand()], root);
 }
 
-const helperArgs = () => ["-c", `${helperKey()}=`, "-c", `${helperKey()}=${helperCommand()}`];
+const helperArgs = (f: Forge) => ["-c", `${helperKey(f)}=`, "-c", `${helperKey(f)}=${helperCommand()}`];
 
-/** Clone a GitLab project into the workspace, or reuse a clone that is already there. */
-export async function cloneProject(workspace: string, projectId: number): Promise<string> {
-	const p = await gitlab.project(projectId);
+/** Clone a repository into the workspace, or reuse a clone that is already there. */
+export async function cloneProject(workspace: string, f: Forge, id: number): Promise<string> {
+	const p = await f.project(id);
 	const want = remoteKey(p.httpUrl);
 	const existing = localRepos(workspace).find((r) => r.remote && remoteKey(r.remote) === want);
 	if (existing) {
-		await configureHelper(existing.path);
+		await configureHelper(existing.path, f);
 		return existing.path;
 	}
 	const namespace = p.pathWithNamespace.split("/").slice(0, -1).join("-");
 	for (const name of [p.path, `${p.path}-${namespace}`]) {
 		const dir = inside(workspace, folderName(name));
 		if (fs.existsSync(dir) && fs.readdirSync(dir).length) continue;
-		await git([...helperArgs(), "clone", "--", p.httpUrl, dir], workspace, 15 * 60_000);
-		await configureHelper(dir);
+		await git([...helperArgs(f), "clone", "--", p.httpUrl, dir], workspace, 15 * 60_000);
+		await configureHelper(dir, f);
 		return dir;
 	}
 	throw new GitError(`Folders for ${p.pathWithNamespace} already exist in ${workspace} with other content.`, 409);
 }
 
-/** Create a GitLab project for a folder and push it. A folder without commits gets an initial commit. */
-export async function publish(dir: string, o: { name: string; namespaceId?: number; visibility: "private" | "internal" | "public" }): Promise<{ webUrl: string; pathWithNamespace: string; branch: string }> {
+/** Create a repository for a folder and push it. A folder without commits gets an initial commit. */
+export async function publish(dir: string, f: Forge, o: { name: string; owner?: string; visibility: Visibility }): Promise<{ webUrl: string; pathWithNamespace: string; branch: string }> {
 	const name = o.name.trim();
 	if (!name || name.length > 255) throw new GitError("Give the repository a name.");
+	if (!slug(name)) throw new GitError("Choose a name with letters or digits.");
 	let info = await repoInfo(dir);
 	if (info.remote) throw new GitError(`This folder already pushes to ${info.remote.url}.`, 409);
 	if (!info.git) {
@@ -265,11 +273,34 @@ export async function publish(dir: string, o: { name: string; namespaceId?: numb
 			throw new GitError(/user\.(name|email)|identity/i.test(e.message) ? "git does not know who you are. Run git config --global user.name and user.email first." : e.message);
 		});
 	}
-	const p = await gitlab.createProject({ name, path: folderName(name).toLowerCase(), namespaceId: o.namespaceId, visibility: o.visibility, defaultBranch: branch });
+	const p = await f.createProject({ name, owner: o.owner, visibility: o.visibility, defaultBranch: branch });
 	await git(["remote", "add", "origin", p.httpUrl], root);
-	await configureHelper(root);
-	await git(["push", "-u", "origin", "HEAD"], root, 15 * 60_000).catch((e: GitError) => {
-		throw new GitError(`The repository ${p.pathWithNamespace} was created, but the push failed: ${e.message}`, 502);
+	await configureHelper(root, f);
+	await git(["push", "-u", "origin", "HEAD"], root, 15 * 60_000).catch(async (e: GitError) => {
+		if (!(await landed(root, branch))) throw new GitError(`The repository ${p.pathWithNamespace} was created, but the push failed: ${e.message}`, 502);
+		await git(["fetch", "origin", branch], root, 120_000).catch(() => {});
+		await git(["branch", `--set-upstream-to=origin/${branch}`], root).catch(() => {});
 	});
 	return { webUrl: p.webUrl, pathWithNamespace: p.pathWithNamespace, branch };
+}
+
+/** Whether origin's branch is at our HEAD. git for Windows now and then exits 1 after a push that
+ *  went through (the HTTP helper's exit status counts), so a failed push is checked before it is
+ *  reported. */
+async function landed(root: string, branch: string): Promise<boolean> {
+	try {
+		const [local, remote] = await Promise.all([git(["rev-parse", "HEAD"], root), git(["ls-remote", "origin", `refs/heads/${branch}`], root, 60_000)]);
+		return remote.split(/\s/)[0] === local.trim();
+	} catch {
+		return false;
+	}
+}
+
+/** Username and token for git from whichever connected forge owns the host. */
+export async function gitCredential(protocol: string, host: string): Promise<{ username: string; password: string } | null> {
+	for (const f of Object.values(FORGES)) {
+		const c = await f.client.gitCredential(protocol, host);
+		if (c) return c;
+	}
+	return null;
 }

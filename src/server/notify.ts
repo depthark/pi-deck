@@ -42,8 +42,23 @@ function persist(): void {
 	}
 }
 
+// Sessions open in a visible window somewhere. Their events need no notification: the person
+// already sees them in the conversation.
+const viewers = new Map<string, number>();
+
+export function setViewing(from: string | null, to: string | null): void {
+	if (from === to) return;
+	if (from) {
+		const n = (viewers.get(from) ?? 1) - 1;
+		if (n > 0) viewers.set(from, n);
+		else viewers.delete(from);
+	}
+	if (to) viewers.set(to, (viewers.get(to) ?? 0) + 1);
+}
+
 export async function notify(config: Config, kind: NotificationKind, title: string, body: string, sessionKey?: string): Promise<DeckNotification | null> {
 	if (!settings(config).notify[kind]) return null;
+	if (sessionKey && viewers.has(sessionKey)) return null;
 	const n: DeckNotification = {
 		id: crypto.randomBytes(6).toString("hex"),
 		kind,

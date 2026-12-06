@@ -9,6 +9,7 @@ import type { ChatItem, SessionSnapshot, SessionStatus, SessionSummary } from ".
 import { emit } from "./bus.ts";
 import { type Config, loadState, saveState, settings, type WatchSource } from "./config.ts";
 import { isDeckSession, isLive, keyForPath, liveSummaries } from "./hub.ts";
+import { decorate } from "./meta.ts";
 import { notify } from "./notify.ts";
 import { settingsFor } from "./pi.ts";
 import { ItemList, textOf, titleOf } from "./wire.ts";
@@ -193,7 +194,7 @@ function maybeNotify(f: FileInfo, m: any): void {
 	const policy = settings(config).notify.external;
 	if (policy === "none") return;
 	if (policy === "followed" && !loadState().followed.includes(f.key)) return;
-	const title = `${f.source.label}: ${titleOf(f.name, f.firstUser)}`;
+	const title = `${f.source.label}: ${summarize(f).title}`;
 	if (m.stopReason === "error") void notify(config, "error", title, m.errorMessage ?? "The run failed.", f.key);
 	else void notify(config, "done", title, textOf(m.content).slice(0, 300) || "Finished.", f.key);
 }
@@ -211,7 +212,7 @@ function statusOf(f: FileInfo): SessionStatus {
 function summarize(f: FileInfo): SessionSummary {
 	const deck = isDeckSession(f.path);
 	const archived = Date.now() - f.modified > config.liveWindowHours * 3600_000;
-	return {
+	return decorate({
 		key: f.key,
 		id: f.id,
 		kind: deck ? "deck" : "external",
@@ -226,7 +227,12 @@ function summarize(f: FileInfo): SessionSummary {
 		followed: loadState().followed.includes(f.key),
 		writable: deck || !!f.source.relay,
 		archived,
-	};
+	});
+}
+
+export function fileSummary(key: string): SessionSummary | undefined {
+	const f = files.get(key);
+	return f && summarize(f);
 }
 
 export function listSessions(opts: { archived?: boolean; q?: string; limit?: number } = {}): SessionSummary[] {
@@ -274,7 +280,7 @@ export function fileSnapshot(key: string): SessionSnapshot | undefined {
 	const f = files.get(key);
 	if (!f) return undefined;
 	if (!f.list) {
-		f.list = new ItemList();
+		f.list = new ItemList(f.cwd);
 		for (const m of activeBranch(f.path)) f.list.apply(m.message, m.id);
 	}
 	const s = summarize(f);

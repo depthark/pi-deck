@@ -1,8 +1,12 @@
 // Everything the UI does to the server, with the store updates that follow.
-import type { DeckNotification, GitLabStatus, SessionSnapshot, SessionSummary, SessionTarget, Settings, StatusReport } from "../../shared/protocol.ts";
+import type { DeckNotification, ForgeId, ForgeStatus, SessionColor, SessionSnapshot, SessionSummary, SessionTarget, Settings, StatusReport } from "../../shared/protocol.ts";
 import { api, ApiError } from "./api.ts";
 import { navigate } from "./router.ts";
 import { applySnapshot, getState, setState, toast, updateView } from "./store.ts";
+
+/** GitHub first: it is listed first wherever both appear. */
+export const FORGE_IDS: ForgeId[] = ["github", "gitlab"];
+export const FORGE_LABEL: Record<ForgeId, string> = { github: "GitHub", gitlab: "GitLab" };
 
 export async function loadMe(): Promise<boolean> {
 	try {
@@ -67,7 +71,7 @@ export async function abortSession(key: string): Promise<void> {
 	}
 }
 
-/** Start a session in a folder, a GitLab project (cloned when needed) or a new local folder.
+/** Start a session in a folder, a GitLab or GitHub repository (cloned when needed) or a new local folder.
  *  With `replace`, the empty session it comes from is dropped and the URL replaced. */
 export async function createSession(target: SessionTarget, model?: string, replace?: string): Promise<void> {
 	const r = await api.post<{ key: string }>("/api/sessions", { target, model, replace });
@@ -75,21 +79,29 @@ export async function createSession(target: SessionTarget, model?: string, repla
 	navigate({ name: "session", key: r.key }, !!replace);
 }
 
-export async function loadGitLab(): Promise<GitLabStatus> {
-	const g = await api.get<GitLabStatus>("/api/git/gitlab");
-	setState({ gitlab: g });
-	return g;
+export async function loadForge(id: ForgeId): Promise<ForgeStatus> {
+	const f = await api.get<ForgeStatus>(`/api/git/${id}`);
+	setState({ forges: { ...getState().forges, [id]: f } });
+	return f;
 }
 
-/** Off to GitLab's consent page; it comes back to /settings. */
-export async function connectGitLab(base: string, clientId: string): Promise<void> {
-	const r = await api.post<{ url: string }>("/api/git/gitlab/authorize", { base, clientId });
+export const loadForges = () => Promise.all(FORGE_IDS.map(loadForge));
+
+/** Off to the forge's consent page; it comes back to /settings. */
+export async function connectForge(id: ForgeId, o: { base: string; clientId: string; clientSecret?: string }): Promise<void> {
+	const r = await api.post<{ url: string }>(`/api/git/${id}/authorize`, o);
 	location.assign(r.url);
 }
 
-export async function disconnectGitLab(): Promise<void> {
-	await api.post("/api/git/gitlab/disconnect");
-	await loadGitLab();
+export async function disconnectForge(id: ForgeId): Promise<void> {
+	await api.post(`/api/git/${id}/disconnect`);
+	await loadForge(id);
+}
+
+/** Name (empty: automatic), pin and color; the server echoes the summary to every client. */
+export async function setSessionMeta(key: string, patch: { title?: string; pinned?: boolean; color?: SessionColor | null }): Promise<void> {
+	const r = await api.post<{ summary: SessionSummary }>(`/api/sessions/${key}/meta`, patch);
+	setState((s) => ({ sessions: { ...s.sessions, [key]: r.summary } }));
 }
 
 export async function resumeSession(key: string): Promise<void> {

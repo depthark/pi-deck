@@ -6,7 +6,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { ClientEvent, GitLabProject, ServerEvent, SessionTarget, StatusReport } from "../shared/protocol.ts";
+import type { ClientEvent, ForgeId, RemoteProject, ServerEvent, SessionTarget, StatusReport } from "../shared/protocol.ts";
 import { LIMITS } from "../shared/protocol.ts";
 import {
 	authenticate,
@@ -19,16 +19,17 @@ import {
 	sameOrigin,
 	sessionCookie,
 } from "./auth.ts";
-import { keyOf, onEvent } from "./bus.ts";
+import { emit, keyOf, onEvent } from "./bus.ts";
 import { type Config, type Device, loadState, saveState, settings } from "./config.ts";
 import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
-import { addSubscription, notify, pushCount, recent, removeSubscription, vapidPublicKey } from "./notify.ts";
+import { setMeta } from "./meta.ts";
+import { addSubscription, notify, pushCount, recent, removeSubscription, setViewing, vapidPublicKey } from "./notify.ts";
 import { piOverview } from "./pi.ts";
 import { getImage } from "./wire.ts";
-import { fileInfo, fileSnapshot, listSessions, relayPrompt, relaySources, setFollowed, watchFile } from "./watcher.ts";
+import { fileInfo, fileSnapshot, fileSummary, listSessions, relayPrompt, relaySources, setFollowed, watchFile } from "./watcher.ts";
+import { ForgeError } from "./forge.ts";
 import * as git from "./git.ts";
-import * as gitlab from "./gitlab.ts";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
 
@@ -164,6 +165,18 @@ export function buildRoutes(config: Config, version: string): void {
 		return { key };
 	});
 
+	// A name of your own (empty: automatic again), pinned or not, a color or null.
+	route("POST", "/api/sessions/:key/meta", async ({ req, params }) => {
+		const b = await json(req, 4096);
+		const find = () => hub.liveSummary(params[0]!) ?? fileSummary(params[0]!);
+		const s = find();
+		if (!s?.id) throw new HttpError(404, "Session not found.");
+		setMeta(s.id, { title: b.title, pinned: b.pinned, color: b.color === null ? "" : b.color });
+		const next = find()!;
+		emit({ t: "session", summary: next });
+		return { summary: next };
+	});
+
 	route("GET", "/api/sessions/:key", ({ params }) => {
 		const snap = hub.snapshot(params[0]!) ?? fileSnapshot(params[0]!);
 		if (!snap) throw new HttpError(404, "Session not found.");
@@ -235,7 +248,7 @@ export function buildRoutes(config: Config, version: string): void {
 		return undefined;
 	});
 
-	// ----- git and GitLab
+	// ----- git, GitLab and GitHub
 	route("GET", "/api/sessions/:key/repo", async ({ params }) => ({ repo: await git.repoInfo(sessionCwd(params[0]!)) }));
 
 	route("GET", "/api/sessions/:key/branches", async ({ params }) => {
@@ -255,10 +268,10 @@ export function buildRoutes(config: Config, version: string): void {
 	route("POST", "/api/sessions/:key/publish", async ({ req, params }) => {
 		const b = await json(req, 8192);
 		const dir = idleDeckCwd(params[0]!);
+		const f = git.forgeOf(b.forge ?? "gitlab");
 		const visibility = ["private", "internal", "public"].includes(b.visibility) ? b.visibility : "private";
-		const namespaceId = b.namespaceId === undefined || b.namespaceId === null ? undefined : Number(b.namespaceId);
-		if (namespaceId !== undefined && (!Number.isInteger(namespaceId) || namespaceId <= 0)) throw new HttpError(400, "Unknown namespace.");
-		const r = await git.publish(dir, { name: str(b.name, 255, "name"), namespaceId, visibility });
+		const owner = b.owner === undefined || b.owner === null ? undefined : str(String(b.owner), 100, "owner");
+		const r = await git.publish(dir, f, { name: str(b.name, 255, "name"), owner, visibility });
 		return { ...r, repo: await git.repoInfo(dir) };
 	});
 
@@ -266,64 +279,71 @@ export function buildRoutes(config: Config, version: string): void {
 		const q = (url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 100);
 		const local = git.localRepos(config.workspace);
 		const byRemote = new Map(local.filter((r) => r.remote).map((r) => [git.remoteKey(r.remote!), r.path]));
-		let projects: GitLabProject[] = [];
-		let gitlabError: string | undefined;
-		if (gitlab.connected()) {
-			try {
-				projects = (await gitlab.projects(q || undefined)).map((p) => ({ ...p, local: byRemote.get(git.remoteKey(p.webUrl)) }));
-			} catch (e) {
-				gitlabError = (e as Error).message;
-			}
-		}
+		const errors: Partial<Record<ForgeId, string>> = {};
+		const lists = await Promise.all(
+			Object.values(git.FORGES)
+				.filter((f) => f.client.connected())
+				.map((f) =>
+					f.projects(q || undefined).then(
+						(list) => list.map((p) => ({ ...p, local: byRemote.get(git.remoteKey(p.webUrl)) })),
+						(e: Error) => ((errors[f.id] = e.message), [] as RemoteProject[]),
+					),
+				),
+		);
 		return {
 			workspace: config.workspace,
 			local: q ? local.filter((r) => r.name.toLowerCase().includes(q) || r.remote?.toLowerCase().includes(q)) : local,
-			projects,
-			gitlabError,
+			projects: lists.flat(),
+			errors,
 		};
 	});
 
-	route("GET", "/api/git/gitlab", ({ req }) => gitlab.status(redirectUris(req)));
+	// The same routes for GitLab and GitHub: /api/git/gitlab/…, /api/git/github/…
+	for (const f of Object.values(git.FORGES)) {
+		const { client, label } = f;
+		route("GET", `/api/git/${f.id}`, ({ req }) => client.status(redirectOrigins(req)));
 
-	route("POST", "/api/git/gitlab/authorize", async ({ req }) => {
-		const b = await json(req, 4096);
-		const base = str(b.base ?? gitlab.DEFAULT_BASE, 300, "GitLab address");
-		const clientId = str(b.clientId, 200, "Application ID");
-		return { url: gitlab.authorizeUrl(base, clientId, `${originOf(req)}${gitlab.CALLBACK_PATH}`) };
-	});
+		route("POST", `/api/git/${f.id}/authorize`, async ({ req }) => {
+			const b = await json(req, 4096);
+			const base = str(b.base ?? client.spec.defaultBase, 300, `${label} address`);
+			const clientId = str(b.clientId, 200, "Client ID");
+			const clientSecret = b.clientSecret ? str(b.clientSecret, 200, "Client secret") : undefined;
+			return { url: client.authorizeUrl({ base, clientId, clientSecret, redirectUri: `${originOf(req)}${client.callbackPath}` }) };
+		});
 
-	// GitLab sends the browser back here. The session cookie is SameSite=Strict, so it is not sent on
-	// this cross-site redirect; the one-time state (handed to a paired device) and PKCE protect the login.
-	route(
-		"GET",
-		gitlab.CALLBACK_PATH,
-		async ({ url, res }) => {
-			const state = url.searchParams.get("state") ?? "";
-			const code = url.searchParams.get("code") ?? "";
-			const denied = url.searchParams.get("error_description") ?? url.searchParams.get("error");
-			let result = "connected";
-			let message = "";
-			try {
-				if (denied) throw new Error(denied);
-				if (!state || !code || state.length > 200 || code.length > 2000) throw new Error("GitLab sent an incomplete answer.");
-				await gitlab.completeLogin(state, code);
-			} catch (e) {
-				result = "error";
-				message = (e as Error).message.slice(0, 300);
-			}
-			res.writeHead(302, { Location: `/settings?gitlab=${result}${message ? `&message=${encodeURIComponent(message)}` : ""}`, "Cache-Control": "no-store" });
-			res.end();
-			return undefined;
-		},
-		false,
-	);
+		// The forge sends the browser back here. The session cookie is SameSite=Strict, so it is not sent
+		// on this cross-site redirect; the one-time state (handed to a paired device) and PKCE protect the login.
+		route(
+			"GET",
+			client.callbackPath,
+			async ({ url, res }) => {
+				const state = url.searchParams.get("state") ?? "";
+				const code = url.searchParams.get("code") ?? "";
+				const denied = url.searchParams.get("error_description") ?? url.searchParams.get("error");
+				let result = "connected";
+				let message = "";
+				try {
+					if (denied) throw new Error(denied);
+					if (!state || !code || state.length > 200 || code.length > 2000) throw new Error(`${label} sent an incomplete answer.`);
+					await client.completeLogin(state, code);
+				} catch (e) {
+					result = "error";
+					message = (e as Error).message.slice(0, 300);
+				}
+				res.writeHead(302, { Location: `/settings?${f.id}=${result}${message ? `&message=${encodeURIComponent(message)}` : ""}`, "Cache-Control": "no-store" });
+				res.end();
+				return undefined;
+			},
+			false,
+		);
 
-	route("GET", "/api/git/gitlab/namespaces", async () => ({ namespaces: await gitlab.namespaces() }));
+		route("GET", `/api/git/${f.id}/owners`, async () => ({ owners: await f.owners() }));
 
-	route("POST", "/api/git/gitlab/disconnect", async () => {
-		await gitlab.disconnect();
-		return { ok: true };
-	});
+		route("POST", `/api/git/${f.id}/disconnect`, async () => {
+			await client.disconnect();
+			return { ok: true };
+		});
+	}
 
 	// For `pi-deck git-credential`, which git runs as a credential helper. Local CLI token only.
 	// tailscale serve also connects from 127.0.0.1, so the Host must be loopback as well.
@@ -331,7 +351,7 @@ export function buildRoutes(config: Config, version: string): void {
 		const ip = req.socket.remoteAddress ?? "";
 		if (device!.kind !== "cli" || !isLoopbackHost(req) || !/^(127\.|::1$|::ffff:127\.)/.test(ip)) throw new HttpError(403, "Only the local command line can ask for git credentials.");
 		const b = await json(req, 4096);
-		const cred = await gitlab.gitCredential(str(b.protocol ?? "", 20, "protocol"), str(b.host ?? "", 300, "host"));
+		const cred = await git.gitCredential(str(b.protocol ?? "", 20, "protocol"), str(b.host ?? "", 300, "host"));
 		return cred ?? {};
 	});
 
@@ -448,24 +468,24 @@ function idleDeckCwd(key: string): string {
 }
 
 async function targetFolder(t: SessionTarget): Promise<string> {
-	if (t?.kind === "gitlab") return git.cloneProject(currentConfig.workspace, Number(t.projectId));
+	if (t?.kind === "remote") return git.cloneProject(currentConfig.workspace, git.forgeOf(t.forge), Number(t.id));
 	if (t?.kind === "new") return git.newLocalProject(currentConfig.workspace, str(t.name, 100, "name"));
 	const dir = path.resolve(str(t?.path, 1000, "folder"));
 	if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new HttpError(400, `Folder ${dir} does not exist.`);
 	return dir;
 }
 
-const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof gitlab.GitLabError ? new HttpError(e.status, e.message) : e);
+const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError ? new HttpError(e.status, e.message) : e);
 
 /** The address the browser used: http on loopback, https through tailscale serve. */
 function originOf(req: http.IncomingMessage): string {
 	return `${isLoopbackHost(req) ? "http" : "https"}://${String(req.headers.host)}`;
 }
 
-function redirectUris(req: http.IncomingMessage): string[] {
+/** Every address pi-deck answers on, the one the browser uses first. */
+function redirectOrigins(req: http.IncomingMessage): string[] {
 	const port = currentConfig.port;
-	const all = [originOf(req), `http://127.0.0.1:${port}`, `http://localhost:${port}`, ...currentConfig.allowedHosts.map((h) => `https://${h}`)];
-	return [...new Set(all)].map((o) => `${o}${gitlab.CALLBACK_PATH}`);
+	return [...new Set([originOf(req), `http://127.0.0.1:${port}`, `http://localhost:${port}`, ...currentConfig.allowedHosts.map((h) => `https://${h}`)])];
 }
 
 // ---------------------------------------------------------------- static files
@@ -617,6 +637,7 @@ function attachWebSocket(server: http.Server, config: Config, version: string): 
 function connection(ws: WebSocket, device: Device, version: string): void {
 	const keys = new Set<string>();
 	let status = false;
+	let viewing: string | null = null;
 	const out = (e: ServerEvent) => {
 		// Back-pressure: a client that cannot keep up gets dropped and resyncs on reconnect.
 		if (ws.bufferedAmount > 8 * 1024 * 1024) return ws.terminate();
@@ -654,6 +675,10 @@ function connection(ws: WebSocket, device: Device, version: string): void {
 		} else if (m.t === "status") {
 			if (m.on !== status) watchStatus(m.on ? 1 : -1);
 			status = !!m.on;
+		} else if (m.t === "viewing") {
+			const next = typeof m.key === "string" && m.key.length < 200 ? m.key : null;
+			setViewing(viewing, next);
+			viewing = next;
 		}
 	});
 
@@ -664,5 +689,6 @@ function connection(ws: WebSocket, device: Device, version: string): void {
 			watchFile(k, -1);
 		}
 		if (status) watchStatus(-1);
+		setViewing(viewing, null);
 	});
 }

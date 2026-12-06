@@ -1,8 +1,8 @@
 // Repositories: the picker for where a session runs, the repo bar under the composer (repo, branch,
-// publish to GitLab) and the GitLab connection in Settings.
+// publish to GitHub or GitLab) and the GitHub and GitLab connections in Settings.
 import { useEffect, useRef, useState } from "react";
-import type { GitLabNamespace, GitLabProject, LocalRepo, RepoInfo, SessionTarget } from "../../shared/protocol.ts";
-import { connectGitLab, createSession, disconnectGitLab, loadGitLab, loadStatus } from "../lib/actions.ts";
+import type { ForgeId, ForgeStatus, LocalRepo, RemoteOwner, RemoteProject, RepoInfo, SessionTarget } from "../../shared/protocol.ts";
+import { connectForge, createSession, disconnectForge, FORGE_IDS, FORGE_LABEL, loadForges, loadStatus } from "../lib/actions.ts";
 import { api } from "../lib/api.ts";
 import { folder } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
@@ -16,7 +16,7 @@ const field = "min-h-11 w-full rounded-xl border border-line bg-bg px-3 text-[15
 
 function sameChoice(a: Choice | undefined, b: Choice): boolean {
 	if (!a || a.kind !== b.kind) return false;
-	if (a.kind === "gitlab" && b.kind === "gitlab") return a.projectId === b.projectId;
+	if (a.kind === "remote" && b.kind === "remote") return a.forge === b.forge && a.id === b.id;
 	if (a.kind === "folder" && b.kind === "folder") return a.path.toLowerCase() === b.path.toLowerCase();
 	return a.kind === "new";
 }
@@ -46,18 +46,26 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 	);
 }
 
-/** GitLab projects, local repositories, recent folders, a new local project or any folder. */
+/** GitHub and GitLab connections, loaded once per mount when the store has none yet. */
+function useForges(): Partial<Record<ForgeId, ForgeStatus>> {
+	const forges = useStore((s) => s.forges);
+	useEffect(() => {
+		if (FORGE_IDS.some((id) => !forges[id])) void loadForges().catch(() => {});
+	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	return forges;
+}
+
+const connectedForges = (forges: Partial<Record<ForgeId, ForgeStatus>>) => FORGE_IDS.filter((id) => forges[id]?.connected);
+
+/** GitHub and GitLab repositories, local repositories, recent folders, a new local project or any folder. */
 export function RepoPicker({ value, onChange }: { value?: Choice; onChange: (c: Choice) => void }) {
 	const recent = useStore((s) => s.recentCwds);
-	const gl = useStore((s) => s.gitlab);
+	const forges = useForges();
+	const linked = connectedForges(forges);
 	const [q, setQ] = useState("");
-	const [data, setData] = useState<{ workspace: string; local: LocalRepo[]; projects: GitLabProject[]; gitlabError?: string } | null>(null);
+	const [data, setData] = useState<{ workspace: string; local: LocalRepo[]; projects: RemoteProject[]; errors: Partial<Record<ForgeId, string>> } | null>(null);
 	const [newName, setNewName] = useState(value?.kind === "new" ? value.name : "");
 	const [other, setOther] = useState("");
-
-	useEffect(() => {
-		if (!gl) void loadGitLab().catch(() => {});
-	}, [gl]);
 
 	useEffect(() => {
 		let stale = false;
@@ -73,7 +81,7 @@ export function RepoPicker({ value, onChange }: { value?: Choice; onChange: (c: 
 			stale = true;
 			clearTimeout(t);
 		};
-	}, [q]);
+	}, [q, linked.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const needle = q.trim().toLowerCase();
 	const recentDirs = recent.filter((c) => !needle || c.toLowerCase().includes(needle)).slice(0, 5);
@@ -85,7 +93,7 @@ export function RepoPicker({ value, onChange }: { value?: Choice; onChange: (c: 
 			<label className="flex items-center gap-2 rounded-xl bg-sunken px-3 focus-within:ring-2 focus-within:ring-brand">
 				<Search size={17} className="text-faint" />
 				<span className="sr-only">Search repositories</span>
-				<input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={gl?.connected ? "Search GitLab and local repositories" : "Search local repositories"} className="min-h-10 w-full bg-transparent text-[16px] outline-none placeholder:text-faint" />
+				<input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={linked.length ? `Search ${linked.map((id) => FORGE_LABEL[id]).join(", ")} and local repositories` : "Search local repositories"} className="min-h-10 w-full bg-transparent text-[16px] outline-none placeholder:text-faint" />
 			</label>
 
 			<div className="-mx-2 max-h-[46dvh] overflow-y-auto">
@@ -119,25 +127,30 @@ export function RepoPicker({ value, onChange }: { value?: Choice; onChange: (c: 
 					</Group>
 				)}
 
-				{gl?.connected ? (
-					<Group title={`GitLab · ${gl.user?.username ?? ""}`}>
-						{data?.gitlabError ? (
-							<li className="px-3 py-2 text-[14px] text-bad">{data.gitlabError}</li>
-						) : !data ? (
-							<li className="px-3 py-2 text-[14px] text-muted">Loading projects…</li>
-						) : data.projects.length ? (
-							data.projects.map((p) => {
-								const ch: Choice = { kind: "gitlab", projectId: p.id, label: p.name, cloned: !!p.local };
-								return <Option key={p.id} selected={sameChoice(value, ch)} onPick={() => onChange(ch)} icon={<Repo />} title={p.name} detail={p.pathWithNamespace} badge={p.local ? "cloned" : undefined} />;
-							})
-						) : (
-							<li className="px-3 py-2 text-[14px] text-muted">{needle ? "No GitLab project matches." : "No GitLab projects yet."}</li>
-						)}
-					</Group>
-				) : (
-					<Group title="GitLab">
+				{linked.map((id) => {
+					const list = data?.projects.filter((p) => p.forge === id);
+					const error = data?.errors[id];
+					return (
+						<Group key={id} title={`${FORGE_LABEL[id]} · ${forges[id]?.user?.username ?? ""}`}>
+							{error ? (
+								<li className="px-3 py-2 text-[14px] text-bad">{error}</li>
+							) : !list ? (
+								<li className="px-3 py-2 text-[14px] text-muted">Loading repositories…</li>
+							) : list.length ? (
+								list.map((p) => {
+									const ch: Choice = { kind: "remote", forge: id, id: p.id, label: p.name, cloned: !!p.local };
+									return <Option key={p.id} selected={sameChoice(value, ch)} onPick={() => onChange(ch)} icon={<Repo />} title={p.name} detail={p.pathWithNamespace} badge={p.local ? "cloned" : undefined} />;
+								})
+							) : (
+								<li className="px-3 py-2 text-[14px] text-muted">{needle ? `No ${FORGE_LABEL[id]} repository matches.` : `No ${FORGE_LABEL[id]} repositories yet.`}</li>
+							)}
+						</Group>
+					);
+				})}
+				{!linked.length && (
+					<Group title="GitHub and GitLab">
 						<li className="flex items-center justify-between gap-2 px-3 py-1.5 text-[14px] text-muted">
-							<span>Connect GitLab to pick your projects here.</span>
+							<span>Connect GitHub or GitLab to pick your repositories here.</span>
 							<Button kind="plain" onClick={() => navigate({ name: "settings" })}>
 								Connect
 							</Button>
@@ -181,13 +194,13 @@ export function RepoPicker({ value, onChange }: { value?: Choice; onChange: (c: 
 /** Button text for starting a session on a choice. */
 export function startLabel(c: Choice | undefined, busy: boolean): string {
 	if (!busy) return c?.kind === "new" ? "Create and start" : "Start session";
-	return c?.kind === "gitlab" && !c.cloned ? "Cloning…" : c?.kind === "new" ? "Creating…" : "Starting…";
+	return c?.kind === "remote" && !c.cloned ? "Cloning…" : c?.kind === "new" ? "Creating…" : "Starting…";
 }
 
-export const choiceReady = (c: Choice | undefined) => !!c && (c.kind === "gitlab" || (c.kind === "new" ? !!c.name.trim() : !!c.path.trim()));
+export const choiceReady = (c: Choice | undefined) => !!c && (c.kind === "remote" || (c.kind === "new" ? !!c.name.trim() : !!c.path.trim()));
 
 export function toTarget(c: Choice): SessionTarget {
-	if (c.kind === "gitlab") return { kind: "gitlab", projectId: c.projectId };
+	if (c.kind === "remote") return { kind: "remote", forge: c.forge, id: c.id };
 	if (c.kind === "new") return { kind: "new", name: c.name.trim() };
 	return { kind: "folder", path: c.path.trim() };
 }
@@ -200,6 +213,7 @@ const chip = "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full p
 export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: string; deck: boolean; busy: boolean; empty: boolean; model?: string }) {
 	const [repo, setRepo] = useState<RepoInfo | null>(null);
 	const [sheet, setSheet] = useState<"repo" | "branch" | "publish" | null>(null);
+	const linked = connectedForges(useForges());
 
 	const refresh = () =>
 		void api
@@ -214,7 +228,7 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 	const sync = [repo.ahead ? `↑${repo.ahead}` : "", repo.behind ? `↓${repo.behind}` : ""].filter(Boolean).join(" ");
 	return (
 		<>
-			<div className="-mx-1 mt-1.5 flex items-center gap-0.5 overflow-x-auto whitespace-nowrap">
+			<div className="scroll-quiet -mx-1 mt-1.5 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden whitespace-nowrap">
 				{canChange ? (
 					<button type="button" onClick={() => setSheet("repo")} className={`${chip} hover:bg-sunken hover:text-fg`} title={`${repo.root}. Change before the first message.`}>
 						<Repo size={16} />
@@ -243,13 +257,13 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 				{repo.remote?.web ? (
 					<a href={repo.remote.web} target="_blank" rel="noreferrer" className={`${chip} hover:bg-sunken hover:text-fg`} title={repo.remote.url}>
 						<External size={15} />
-						<span>{repo.remote.gitlab ? "GitLab" : repo.remote.host}</span>
+						<span>{repo.remote.forge ? FORGE_LABEL[repo.remote.forge] : repo.remote.host}</span>
 					</a>
 				) : (
 					deck && (
 						<button type="button" disabled={busy} onClick={() => setSheet("publish")} className={`${chip} text-brand hover:bg-brand-soft`}>
 							<Upload size={16} />
-							<span className="font-medium">Create GitLab repo</span>
+							<span className="font-medium">{linked.length === 1 ? `Create ${FORGE_LABEL[linked[0]!]} repo` : "Create repo"}</span>
 						</button>
 					)
 				)}
@@ -360,41 +374,54 @@ function BranchSheet({ sessionKey, onClose, onDone }: { sessionKey: string; onCl
 }
 
 function PublishSheet({ sessionKey, defaultName, onClose, onDone }: { sessionKey: string; defaultName: string; onClose: () => void; onDone: (r: RepoInfo) => void }) {
-	const gl = useStore((s) => s.gitlab);
+	const forges = useForges();
+	const linked = connectedForges(forges);
+	const [forge, setForge] = useState<ForgeId>();
 	const [name, setName] = useState(defaultName);
-	const [namespaces, setNamespaces] = useState<GitLabNamespace[] | null>(null);
-	const [ns, setNs] = useState<number>();
+	const [owners, setOwners] = useState<RemoteOwner[] | null>(null);
+	const [owner, setOwner] = useState<string>();
 	const [visibility, setVisibility] = useState<"private" | "internal" | "public">("private");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
+	const target = forge ?? linked[0];
 
 	useEffect(() => {
-		if (!gl) void loadGitLab().catch(() => {});
-		else if (gl.connected && !namespaces)
-			api
-				.get<{ namespaces: GitLabNamespace[] }>("/api/git/gitlab/namespaces")
-				.then((r) => {
-					setNamespaces(r.namespaces);
-					setNs(r.namespaces.find((n) => n.kind === "user")?.id ?? r.namespaces[0]?.id);
-				})
-				.catch((e) => setError(e.message));
-	}, [gl, namespaces]);
+		if (!target) return;
+		let stale = false;
+		setOwners(null);
+		setOwner(undefined);
+		api
+			.get<{ owners: RemoteOwner[] }>(`/api/git/${target}/owners`)
+			.then((r) => {
+				if (stale) return;
+				setOwners(r.owners);
+				setOwner(r.owners.find((n) => n.kind === "user")?.id ?? r.owners[0]?.id);
+			})
+			.catch((e) => !stale && setError(e.message));
+		return () => {
+			stale = true;
+		};
+	}, [target]);
 
-	if (gl && !gl.connected) {
+	if (!target) {
+		const loaded = FORGE_IDS.every((id) => forges[id]);
 		return (
-			<Sheet title="Create GitLab repo" onClose={onClose}>
+			<Sheet title="Create repo" onClose={onClose}>
 				<div className="flex flex-col gap-3">
-					<p className="text-muted">Connect GitLab first. It takes a minute, once.</p>
-					<Button kind="primary" onClick={() => navigate({ name: "settings" })}>
-						Open GitLab settings
-					</Button>
+					<p className="text-muted">{loaded ? "Connect GitHub or GitLab first. It takes a minute, once." : "Loading…"}</p>
+					{loaded && (
+						<Button kind="primary" onClick={() => navigate({ name: "settings" })}>
+							Open settings
+						</Button>
+					)}
 				</div>
 			</Sheet>
 		);
 	}
 
+	const visibilities = target === "gitlab" ? (["private", "internal", "public"] as const) : (["private", "public"] as const);
 	return (
-		<Sheet title="Create GitLab repo" onClose={onClose}>
+		<Sheet title={`Create ${FORGE_LABEL[target]} repo`} onClose={onClose}>
 			<form
 				className="flex flex-col gap-4"
 				onSubmit={async (e) => {
@@ -402,7 +429,7 @@ function PublishSheet({ sessionKey, defaultName, onClose, onDone }: { sessionKey
 					setBusy(true);
 					setError(undefined);
 					try {
-						const r = await api.post<{ repo: RepoInfo; pathWithNamespace: string; branch: string }>(`/api/sessions/${sessionKey}/publish`, { name, namespaceId: ns, visibility });
+						const r = await api.post<{ repo: RepoInfo; pathWithNamespace: string; branch: string }>(`/api/sessions/${sessionKey}/publish`, { forge: target, name, owner, visibility });
 						onDone(r.repo);
 						toast(`Pushed ${r.branch} to ${r.pathWithNamespace}.`);
 						onClose();
@@ -412,6 +439,21 @@ function PublishSheet({ sessionKey, defaultName, onClose, onDone }: { sessionKey
 					}
 				}}
 			>
+				{linked.length > 1 && (
+					<div className="flex flex-col gap-1.5">
+						<span className="text-[13px] font-medium text-muted">Where</span>
+						<Segmented
+							label="Where"
+							value={target}
+							onChange={(id) => {
+								setForge(id);
+								setVisibility("private");
+								setError(undefined);
+							}}
+							options={linked.map((id) => ({ value: id, label: FORGE_LABEL[id] }))}
+						/>
+					</div>
+				)}
 				<div className="flex flex-col gap-1.5">
 					<label htmlFor="pub-name" className="text-[13px] font-medium text-muted">
 						Name
@@ -419,12 +461,12 @@ function PublishSheet({ sessionKey, defaultName, onClose, onDone }: { sessionKey
 					<input id="pub-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255} spellCheck={false} className={field} />
 				</div>
 				<div className="flex flex-col gap-1.5">
-					<label htmlFor="pub-ns" className="text-[13px] font-medium text-muted">
+					<label htmlFor="pub-owner" className="text-[13px] font-medium text-muted">
 						Owner
 					</label>
-					<select id="pub-ns" value={ns ?? ""} onChange={(e) => setNs(Number(e.target.value))} disabled={!namespaces} className={field}>
-						{!namespaces && <option>Loading…</option>}
-						{namespaces?.map((n) => (
+					<select id="pub-owner" value={owner ?? ""} onChange={(e) => setOwner(e.target.value)} disabled={!owners} className={field}>
+						{!owners && <option>Loading…</option>}
+						{owners?.map((n) => (
 							<option key={n.id} value={n.id}>
 								{n.fullPath}
 								{n.kind === "user" ? " (you)" : ""}
@@ -434,20 +476,11 @@ function PublishSheet({ sessionKey, defaultName, onClose, onDone }: { sessionKey
 				</div>
 				<div className="flex flex-col gap-1.5">
 					<span className="text-[13px] font-medium text-muted">Visibility</span>
-					<Segmented
-						label="Visibility"
-						value={visibility}
-						onChange={setVisibility}
-						options={[
-							{ value: "private", label: "Private" },
-							{ value: "internal", label: "Internal" },
-							{ value: "public", label: "Public" },
-						]}
-					/>
+					<Segmented label="Visibility" value={visibility} onChange={setVisibility} options={visibilities.map((v) => ({ value: v, label: v[0]!.toUpperCase() + v.slice(1) }))} />
 				</div>
-				<p className="text-[13px] text-muted">pi-deck creates the project and pushes the current branch (master in a new folder). A folder without commits first gets an “Initial commit” of everything .gitignore does not exclude.</p>
+				<p className="text-[13px] text-muted">pi-deck creates the repository and pushes the current branch (master in a new folder). A folder without commits first gets an “Initial commit” of everything .gitignore does not exclude.</p>
 				{error && <p role="alert" className="text-bad">{error}</p>}
-				<Button kind="primary" type="submit" disabled={busy || !name.trim() || !ns}>
+				<Button kind="primary" type="submit" disabled={busy || !name.trim() || !owner}>
 					{busy ? "Creating and pushing…" : "Create and push"}
 				</Button>
 			</form>
@@ -474,46 +507,61 @@ function CopyLine({ text }: { text: string }) {
 	);
 }
 
-export function GitLabSection() {
-	const gl = useStore((s) => s.gitlab);
+/** GitHub and GitLab, each with its own OAuth application. */
+export function ForgeSections() {
+	useEffect(() => {
+		void loadForges().catch(() => {});
+		// The login may finish in another window (iPhone opens it in Safari).
+		const onVisible = () => document.visibilityState === "visible" && void loadForges().catch(() => {});
+		document.addEventListener("visibilitychange", onVisible);
+		return () => document.removeEventListener("visibilitychange", onVisible);
+	}, []);
+	return (
+		<>
+			{FORGE_IDS.map((id) => (
+				<ForgeSection key={id} id={id} />
+			))}
+		</>
+	);
+}
+
+function ForgeSection({ id }: { id: ForgeId }) {
+	const f = useStore((s) => s.forges[id]);
+	const label = FORGE_LABEL[id];
 	const [base, setBase] = useState("");
 	const [clientId, setClientId] = useState("");
+	const [secret, setSecret] = useState("");
 	const [busy, setBusy] = useState(false);
 	const handled = useRef(false);
 
 	useEffect(() => {
-		void loadGitLab().catch(() => {});
-		// Back from GitLab: say how it went, then drop the query from the address.
+		// Back from the forge: say how it went, then drop the query from the address.
 		const p = new URLSearchParams(location.search);
-		if (!handled.current && p.has("gitlab")) {
+		if (!handled.current && p.has(id)) {
 			handled.current = true;
-			if (p.get("gitlab") === "connected") toast("GitLab is connected.");
-			else toast(p.get("message") || "GitLab did not connect.", "error");
+			if (p.get(id) === "connected") toast(`${label} is connected.`);
+			else toast(p.get("message") || `${label} did not connect.`, "error");
 			history.replaceState(null, "", location.pathname);
 			void loadStatus().catch(() => {});
 		}
-		// The login may finish in another window (iPhone opens it in Safari).
-		const onVisible = () => document.visibilityState === "visible" && void loadGitLab().catch(() => {});
-		document.addEventListener("visibilitychange", onVisible);
-		return () => document.removeEventListener("visibilitychange", onVisible);
-	}, []);
+	}, [id, label]);
 
 	useEffect(() => {
-		if (gl && !base) setBase(gl.base);
-		if (gl?.clientId && !clientId) setClientId(gl.clientId);
-	}, [gl]); // eslint-disable-line react-hooks/exhaustive-deps
+		if (f && !base) setBase(f.base);
+		if (f?.clientId && !clientId) setClientId(f.clientId);
+	}, [f]); // eslint-disable-line react-hooks/exhaustive-deps
 
-	if (!gl) return null;
-	if (gl.connected) {
+	if (!f) return null;
+	if (f.connected) {
 		return (
-			<Section title="GitLab" footer="pi-deck keeps the token on this PC and gives it to git only for this GitLab, so the agent can clone and push.">
-				<Row label={<>Connected as <span className="font-medium">@{gl.user?.username}</span></>} detail={gl.base}>
+			<Section title={label} footer={`pi-deck keeps the token on this PC and gives it to git only for this ${label}, so the agent can clone and push.`}>
+				<Row label={<>Connected as <span className="font-medium">@{f.user?.username}</span></>} detail={f.base}>
 					<Button
 						kind="danger"
 						disabled={busy}
 						onClick={async () => {
 							setBusy(true);
-							await disconnectGitLab().catch((e) => toast(e.message, "error"));
+							await disconnectForge(id).catch((e) => toast(e.message, "error"));
 							setBusy(false);
 						}}
 					>
@@ -524,48 +572,66 @@ export function GitLabSection() {
 		);
 	}
 
-	const appsUrl = (() => {
+	const root = (() => {
 		try {
-			return `${new URL(base || gl.base).toString().replace(/\/+$/, "")}/-/user_settings/applications`;
+			return new URL(base || f.base).toString().replace(/\/+$/, "");
 		} catch {
 			return undefined;
 		}
 	})();
+	const link = (path: string, text: string) =>
+		root ? (
+			<a href={`${root}${path}`} target="_blank" rel="noreferrer" className="text-brand">
+				{text}
+			</a>
+		) : (
+			text
+		);
+	const secretMissing = f.needsSecret && !secret.trim() && !(f.hasSecret && clientId.trim() === f.clientId);
 	return (
-		<Section title="GitLab">
+		<Section title={label}>
 			<div className="flex flex-col gap-4 px-4 py-4">
-				{gl.error && <p role="alert" className="text-bad">{gl.error}</p>}
-				<p className="text-[14px] text-muted">Pick your GitLab projects under the chat, clone them, and turn local folders into new repositories. pi-deck signs in through your own GitLab application:</p>
-				<ol className="flex list-decimal flex-col gap-3 pl-5 text-[14px]">
-					<li>
-						In GitLab, open{" "}
-						{appsUrl ? (
-							<a href={appsUrl} target="_blank" rel="noreferrer" className="text-brand">
-								Preferences → Applications
-							</a>
-						) : (
-							"Preferences → Applications"
-						)}{" "}
-						and add a new application named <b>pi-deck</b>.
-					</li>
-					<li className="flex flex-col gap-1.5">
-						<span>Paste these as the Redirect URI, one per line:</span>
-						{gl.redirectUris.map((u) => (
-							<CopyLine key={u} text={u} />
-						))}
-					</li>
-					<li>
-						Untick <b>Confidential</b>, tick the scope <b className="font-mono">api</b>, and save.
-					</li>
-					<li>Copy the Application ID here and connect.</li>
-				</ol>
+				{f.error && <p role="alert" className="text-bad">{f.error}</p>}
+				<p className="text-[14px] text-muted">Pick your {label} repositories under the chat, clone them, and turn local folders into new repositories. pi-deck signs in through your own {label} application:</p>
+				{id === "github" ? (
+					<ol className="flex list-decimal flex-col gap-3 pl-5 text-[14px]">
+						<li>
+							In GitHub, open {link("/settings/applications/new", "Settings → Developer settings → OAuth Apps → New OAuth App")} and name it <b>pi-deck</b>.
+						</li>
+						<li className="flex flex-col gap-1.5">
+							<span>Homepage URL:</span>
+							<CopyLine text={new URL(f.redirectUris[0]!).origin} />
+							<span>Authorization callback URL:</span>
+							<CopyLine text={f.redirectUris[0]!} />
+							<span className="text-muted">GitHub takes one callback URL, so connect from this address. After that, every device can use the connection.</span>
+						</li>
+						<li>
+							Register the application, then <b>Generate a new client secret</b>.
+						</li>
+						<li>Copy the Client ID and the secret here and connect. pi-deck asks for access to your repositories and organizations.</li>
+					</ol>
+				) : (
+					<ol className="flex list-decimal flex-col gap-3 pl-5 text-[14px]">
+						<li>In GitLab, open {link("/-/user_settings/applications", "Preferences → Applications")} and add a new application named <b>pi-deck</b>.</li>
+						<li className="flex flex-col gap-1.5">
+							<span>Paste these as the Redirect URI, one per line:</span>
+							{f.redirectUris.map((u) => (
+								<CopyLine key={u} text={u} />
+							))}
+						</li>
+						<li>
+							Untick <b>Confidential</b>, tick the scope <b className="font-mono">api</b>, and save.
+						</li>
+						<li>Copy the Application ID here and connect.</li>
+					</ol>
+				)}
 				<form
 					className="flex flex-col gap-3"
 					onSubmit={async (e) => {
 						e.preventDefault();
 						setBusy(true);
 						try {
-							await connectGitLab(base, clientId);
+							await connectForge(id, { base, clientId, clientSecret: secret.trim() || undefined });
 						} catch (err) {
 							toast((err as Error).message, "error");
 							setBusy(false);
@@ -573,19 +639,36 @@ export function GitLabSection() {
 					}}
 				>
 					<div className="flex flex-col gap-1.5">
-						<label htmlFor="gl-base" className="text-[13px] font-medium text-muted">
-							GitLab address
+						<label htmlFor={`${id}-base`} className="text-[13px] font-medium text-muted">
+							{label} address{id === "github" ? " (github.com or your Enterprise Server)" : ""}
 						</label>
-						<input id="gl-base" type="url" value={base} onChange={(e) => setBase(e.target.value)} spellCheck={false} className={field} />
+						<input id={`${id}-base`} type="url" value={base} onChange={(e) => setBase(e.target.value)} spellCheck={false} className={field} />
 					</div>
 					<div className="flex flex-col gap-1.5">
-						<label htmlFor="gl-client" className="text-[13px] font-medium text-muted">
-							Application ID
+						<label htmlFor={`${id}-client`} className="text-[13px] font-medium text-muted">
+							{f.needsSecret ? "Client ID" : "Application ID"}
 						</label>
-						<input id="gl-client" value={clientId} onChange={(e) => setClientId(e.target.value)} spellCheck={false} autoComplete="off" className={`${field} font-mono`} />
+						<input id={`${id}-client`} value={clientId} onChange={(e) => setClientId(e.target.value)} spellCheck={false} autoComplete="off" className={`${field} font-mono`} />
 					</div>
-					<Button kind="primary" type="submit" disabled={busy || !base.trim() || !clientId.trim()}>
-						{busy ? "Opening GitLab…" : "Connect GitLab"}
+					{f.needsSecret && (
+						<div className="flex flex-col gap-1.5">
+							<label htmlFor={`${id}-secret`} className="text-[13px] font-medium text-muted">
+								Client secret
+							</label>
+							<input
+								id={`${id}-secret`}
+								type="password"
+								value={secret}
+								onChange={(e) => setSecret(e.target.value)}
+								placeholder={f.hasSecret ? "Saved. Leave empty to keep it." : undefined}
+								spellCheck={false}
+								autoComplete="off"
+								className={`${field} font-mono`}
+							/>
+						</div>
+					)}
+					<Button kind="primary" type="submit" disabled={busy || !base.trim() || !clientId.trim() || secretMissing}>
+						{busy ? `Opening ${label}…` : `Connect ${label}`}
 					</Button>
 				</form>
 			</div>

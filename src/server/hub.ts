@@ -9,9 +9,10 @@ import type { Approval, ChatItem, Dialog, SessionSnapshot, SessionState, Session
 import { emit } from "./bus.ts";
 import { type Config, loadState, saveState, settings } from "./config.ts";
 import { averagePower } from "./integrations.ts";
+import { decorate } from "./meta.ts";
 import { notify } from "./notify.ts";
 import { modelRuntime, resourceLoader, settingsFor } from "./pi.ts";
-import { clip, DENIED, ItemList, textOf, titleOf } from "./wire.ts";
+import { clip, DENIED, ItemList, mediaOf, textOf, titleOf } from "./wire.ts";
 
 export const keyForPath = (p: string) => "s" + crypto.createHash("sha1").update(path.resolve(p).toLowerCase()).digest("hex").slice(0, 16);
 
@@ -132,7 +133,7 @@ async function start(manager: SessionManager, cwd: string, modelRef?: string): P
 
 	const file = path.resolve(session.sessionFile ?? manager.getSessionFile() ?? path.join(cwd, `${session.sessionId}.jsonl`));
 	const key = keyForPath(file);
-	const list = new ItemList();
+	const list = new ItemList(cwd);
 	for (const e of manager.getBranch()) if (e.type === "message") list.apply((e as any).message, e.id);
 
 	const l: Live = {
@@ -242,7 +243,7 @@ function state(l: Live): SessionState {
 
 export function summary(l: Live): SessionSummary {
 	const m = l.session.model;
-	return {
+	return decorate({
 		key: l.key,
 		id: l.session.sessionId,
 		kind: "deck",
@@ -257,7 +258,12 @@ export function summary(l: Live): SessionSummary {
 		followed: true,
 		writable: true,
 		archived: false,
-	};
+	});
+}
+
+export function liveSummary(key: string): SessionSummary | undefined {
+	const l = live.get(key);
+	return l && summary(l);
 }
 
 export function liveSummaries(): SessionSummary[] {
@@ -406,7 +412,8 @@ function handle(l: Live, ev: any): void {
 			const started = l.toolStart.get(ev.toolCallId);
 			l.toolStart.delete(ev.toolCallId);
 			const prev = l.list.get(ev.toolCallId);
-			const out = clip(textOf(ev.result?.content));
+			const media = mediaOf(ev.result?.content, l.cwd);
+			const out = clip(media.text);
 			const blocked = out.text.startsWith(DENIED);
 			const item: ChatItem = {
 				kind: "tool",
@@ -416,7 +423,7 @@ function handle(l: Live, ev: any): void {
 				status: blocked ? "blocked" : ev.isError ? "error" : "done",
 				output: out.text,
 				truncated: out.truncated,
-				images: prev?.kind === "tool" ? prev.images : [],
+				images: media.images,
 				durationMs: ev.durationMs ?? (started ? Date.now() - started : undefined),
 				ts: prev?.ts ?? Date.now(),
 			};
@@ -458,7 +465,7 @@ function handle(l: Live, ev: any): void {
 			const last = [...l.list.items].reverse().find((i) => i.kind === "assistant");
 			const text = last?.kind === "assistant" ? last.blocks.filter((b) => b.type === "text").map((b) => (b as any).text).join(" ") : "";
 			if (ev.aborted) break;
-			void notify(config, failed ? "error" : "done", failed ? `Failed: ${l.title}` : l.title, failed ? last?.kind === "assistant" ? last.error ?? "The run failed." : "The run failed." : text || "Finished.", l.key);
+			void notify(config, failed ? "error" : "done", failed ? `Failed: ${summary(l).title}` : summary(l).title, failed ? last?.kind === "assistant" ? last.error ?? "The run failed." : "The run failed." : text || "Finished.", l.key);
 			break;
 		}
 	}
@@ -553,7 +560,7 @@ function askApproval(l: Live, tool: string, args: unknown, signal?: AbortSignal)
 		emit({ t: "approval", approval });
 		setStatus(l, "waiting");
 		const preview = tool === "bash" ? String((args as any)?.command ?? "") : String((args as any)?.path ?? (args as any)?.file_path ?? "");
-		void notify(config, "waiting", `Approve ${tool}?`, `${l.title}: ${preview}`, l.key);
+		void notify(config, "waiting", `Approve ${tool}?`, `${summary(l).title}: ${preview}`, l.key);
 	});
 }
 
@@ -578,7 +585,7 @@ function askDialog(l: Live, d: Omit<Dialog, "id" | "sessionKey" | "created">, op
 		if (opts?.timeout) setTimeout(() => resolveDialog(dialog.id, undefined), opts.timeout).unref();
 		emit({ t: "dialog", dialog });
 		setStatus(l, "waiting");
-		void notify(config, "waiting", dialog.title, `${l.title}${dialog.message ? `: ${dialog.message}` : ""}`, l.key);
+		void notify(config, "waiting", dialog.title, `${summary(l).title}${dialog.message ? `: ${dialog.message}` : ""}`, l.key);
 	});
 }
 

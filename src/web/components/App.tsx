@@ -66,7 +66,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
 			<header className="safe-top flex-none px-5 pt-3 pb-1 md:pt-5">
 				<h1 className="text-[28px] font-bold tracking-tight md:text-[22px]">{title}</h1>
 			</header>
-			<div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+			<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">{children}</div>
 		</div>
 	);
 }

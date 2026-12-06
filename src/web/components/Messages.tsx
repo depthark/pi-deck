@@ -16,6 +16,20 @@ function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
 	return <div ref={ref} className={`md ${streaming ? "caret" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/** Pictures in a message: tap one to open it full size. */
+function Gallery({ images, alt, className = "" }: { images: string[]; alt: string; className?: string }) {
+	if (!images.length) return null;
+	return (
+		<div className={`flex flex-wrap gap-2 ${className}`}>
+			{images.map((src) => (
+				<a key={src} href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-line bg-sunken">
+					<img src={src} alt={alt} loading="lazy" decoding="async" className="block max-h-80 w-auto max-w-full object-contain" />
+				</a>
+			))}
+		</div>
+	);
+}
+
 function CopyButton({ text }: { text: string }) {
 	const [done, setDone] = useState(false);
 	return (
@@ -62,7 +76,8 @@ const AssistantMessage = memo(function AssistantMessage({ item }: { item: Extrac
 	const text = item.blocks.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n\n");
 	const thinking = item.blocks.filter((b) => b.type === "thinking").map((b) => (b as { text: string }).text).join("\n\n");
 	const [open, setOpen] = useState(showThinking);
-	if (!text && !thinking && !item.error && !item.streaming) return null;
+	const images = item.images ?? [];
+	if (!text && !thinking && !images.length && !item.error && !item.streaming) return null;
 	const meta = [
 		item.stats?.tps ? `${item.stats.tps} tok/s` : "",
 		item.usage?.output ? `${tokens(item.usage.output)} tokens` : "",
@@ -82,6 +97,7 @@ const AssistantMessage = memo(function AssistantMessage({ item }: { item: Extrac
 				</div>
 			)}
 			{(text || (item.streaming && !thinking)) && <Markdown text={text} streaming={item.streaming} />}
+			<Gallery images={images} alt="From the agent" />
 			{item.error && <p className={`text-[14px] ${item.error === "Stopped." ? "text-muted" : "text-bad"}`}>{item.error}</p>}
 			{!item.streaming && (meta.length > 0 || text) && (
 				<div className="flex flex-wrap items-center gap-x-3 text-[12px] text-faint tabular-nums opacity-80 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
@@ -108,6 +124,8 @@ const ToolCard = memo(function ToolCard({ item }: { item: Extract<ChatItem, { ki
 				<span className={`flex-none text-[12px] tabular-nums ${tone}`}>{TOOL_STATE[item.status] || (item.durationMs !== undefined ? duration(item.durationMs) : "")}</span>
 				<Chevron size={15} className={`flex-none text-faint transition-transform ${open ? "" : "-rotate-90"}`} />
 			</button>
+			{/* Screenshots and pictures stay visible with the card closed. */}
+			<Gallery images={item.images} alt={`From ${item.name}`} className="px-3 pb-3" />
 			{open && (
 				<div className="flex flex-col gap-2 border-t border-line px-3 py-2.5">
 					<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--code-bg)] p-2.5 font-mono text-[12.5px]">{JSON.stringify(item.args, null, 2)}</pre>
@@ -117,9 +135,6 @@ const ToolCard = memo(function ToolCard({ item }: { item: Extract<ChatItem, { ki
 						<p className="text-[13px] text-muted">{item.status === "running" ? "Waiting for output…" : "No output."}</p>
 					)}
 					{item.truncated && <p className="text-[12px] text-faint">Long output shortened.</p>}
-					{item.images.map((src) => (
-						<img key={src} src={src} alt="Tool output" loading="lazy" className="max-h-80 rounded-lg object-contain" />
-					))}
 				</div>
 			)}
 		</div>
@@ -217,7 +232,7 @@ function ToolGroup({ tools }: { tools: ToolItem[] }) {
 				{ms > 0 && <span className="flex-none tabular-nums">{duration(ms)}</span>}
 				<Chevron size={15} className={`flex-none text-faint transition-transform ${open ? "" : "-rotate-90"}`} />
 			</button>
-			{open ? tools.map((t) => <ToolCard key={t.id} item={t} />) : running && <ToolCard item={tools[tools.length - 1]!} />}
+			{open ? tools.map((t) => <ToolCard key={t.id} item={t} />) : running ? <ToolCard item={tools[tools.length - 1]!} /> : <Gallery images={tools.flatMap((t) => t.images)} alt="From a tool" />}
 		</div>
 	);
 }
@@ -263,7 +278,7 @@ export function MessageList({ items, footer }: { items: ChatItem[]; footer?: Rea
 				stick.current = near;
 				if (showJump === near) setShowJump(!near);
 			}}
-			className="relative min-h-0 flex-1 overflow-y-auto"
+			className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-x-none"
 		>
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-5 md:px-6">
 				{group(items).map((item) =>

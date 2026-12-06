@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- GitHub (github.com or Enterprise Server) next to GitLab: OAuth App login, repositories in the
+  picker, create a repository (your account or an organization) and push, the credential helper
+  for the agent's own pushes. Both can be connected at once.
+- Pictures in the chat: image files a reply or a tool names (screenshots, generated images) and
+  base64 PNGs in tool output are shown, also with the tool card closed.
+- Pin, rename and color sessions (⋯ in the list and in the chat header); pinned sessions on top.
+- No notification (inbox or push) for a session you have open in a visible window.
+- Fixed: a sideways scrollbar while scrolling back through a long chat.
+- Fixed: a push that went through was reported as failed when git for Windows exited 1.
+
 ## 0.2.0 (unreleased)
 
 - GitLab (gitlab.com or self-hosted): connect with OAuth (your own GitLab application, PKCE, no

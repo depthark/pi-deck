@@ -2,6 +2,9 @@
 // Both the session hub and the file watcher use this, so a Discord session and a pi-deck
 // session look the same.
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Block, ChatItem, Usage } from "../shared/protocol.ts";
 import { LIMITS } from "../shared/protocol.ts";
 
@@ -53,6 +56,64 @@ function imagesOf(content: Content | undefined): string[] {
 	return content.filter((c) => c.type === "image" && c.data).map((c) => storeImage(c.data!, c.mimeType ?? "image/png"));
 }
 
+// ---------------------------------------------------------------- images in text
+// Agents often save a screenshot or a generated picture to a file and print its path, or print
+// a PNG as base64 (agent-desktop screenshot without a path). Both become images in the chat.
+
+const MAX_SHOWN = 6;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
+/** A path-like token ending in a raster image extension: C:\x\shot.png, /tmp/a.jpg, out/b.webp. */
+const IMAGE_PATH = /[^\s"'`<>|*?()[\]{},;=]+\.(?:png|jpe?g|webp|gif)(?=$|[\s"'`)\]},.;:])/gi;
+/** A base64 PNG or JPEG of some size, as printed in JSON. */
+const BASE64_IMAGE = /(iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]{400,}={0,2}/g;
+const byPath = new Map<string, { mtime: number; size: number; url: string }>();
+
+function fileImage(raw: string, cwd: string | undefined): string | undefined {
+	let p = raw;
+	if (/^file:/i.test(p)) {
+		try {
+			p = fileURLToPath(p);
+		} catch {
+			return undefined;
+		}
+	}
+	// path.resolve also folds the doubled backslashes of a path printed inside JSON.
+	const abs = path.isAbsolute(p) ? path.resolve(p) : cwd ? path.resolve(cwd, p) : undefined;
+	if (!abs) return undefined;
+	let st: fs.Stats;
+	try {
+		st = fs.statSync(abs);
+	} catch {
+		return undefined;
+	}
+	if (!st.isFile() || st.size === 0 || st.size > MAX_FILE_BYTES) return undefined;
+	const hit = byPath.get(abs);
+	if (hit && hit.mtime === st.mtimeMs && hit.size === st.size && getImage(hit.url.slice(9))) return hit.url;
+	try {
+		const url = storeImage(fs.readFileSync(abs).toString("base64"), MIME[path.extname(abs).toLowerCase()] ?? "image/png");
+		byPath.set(abs, { mtime: st.mtimeMs, size: st.size, url });
+		return url;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Text with base64 images taken out, plus the images it shows (attached, inline or by path). */
+export function mediaOf(content: Content | undefined, cwd?: string, text = textOf(content)): { text: string; images: string[] } {
+	const images = imagesOf(content);
+	const out = text.length > 1000 ? text.replace(BASE64_IMAGE, (b64, head: string) => {
+		images.push(storeImage(b64, head === "/9j/" ? "image/jpeg" : "image/png"));
+		return "[image]";
+	}) : text;
+	for (const m of out.matchAll(IMAGE_PATH)) {
+		if (images.length >= MAX_SHOWN) break;
+		const url = fileImage(m[0], cwd);
+		if (url) images.push(url);
+	}
+	return { text: out, images: [...new Set(images)].slice(0, MAX_SHOWN) };
+}
+
 export function clip(s: string, max: number = LIMITS.toolOutputChars): { text: string; truncated: boolean } {
 	if (s.length <= max) return { text: s, truncated: false };
 	const head = Math.floor(max * 0.7);
@@ -81,6 +142,12 @@ function blocksOf(content: any[]): Block[] {
 export class ItemList {
 	items: ChatItem[] = [];
 	private index = new Map<string, number>();
+	/** The session's folder, for image paths relative to it. */
+	cwd?: string;
+
+	constructor(cwd?: string) {
+		this.cwd = cwd;
+	}
 
 	upsert(item: ChatItem): ChatItem {
 		const i = this.index.get(item.id);
@@ -108,11 +175,15 @@ export class ItemList {
 			case "user":
 				return [this.upsert({ kind: "user", id: msgId, text: textOf(m.content), images: imagesOf(m.content), ts })];
 			case "assistant": {
+				const blocks = blocksOf(m.content);
+				// Pictures the reply points to; not while it streams (paths still being written).
+				const shown = m.stopReason === "pending" ? [] : mediaOf(undefined, this.cwd, blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n")).images;
 				const changed: ChatItem[] = [
 					this.upsert({
 						kind: "assistant",
 						id: msgId,
-						blocks: blocksOf(m.content),
+						blocks,
+						images: shown,
 						model: m.model,
 						usage: usageOf(m.usage),
 						ts,
@@ -128,7 +199,8 @@ export class ItemList {
 			}
 			case "toolResult": {
 				const prev = this.get(m.toolCallId);
-				const out = clip(textOf(m.content));
+				const media = mediaOf(m.content, this.cwd);
+				const out = clip(media.text);
 				const item: ChatItem = {
 					kind: "tool",
 					id: m.toolCallId,
@@ -137,15 +209,16 @@ export class ItemList {
 					status: out.text.startsWith(DENIED) ? "blocked" : m.isError ? "error" : "done",
 					output: out.text,
 					truncated: out.truncated,
-					images: imagesOf(m.content),
+					images: media.images,
 					durationMs: prev?.kind === "tool" ? prev.durationMs : undefined,
 					ts: prev?.ts ?? ts,
 				};
 				return [this.upsert(item)];
 			}
 			case "bashExecution": {
-				const out = clip(m.output ?? "");
-				return [this.upsert({ kind: "tool", id: msgId, name: "bash", args: { command: m.command }, status: m.exitCode === 0 ? "done" : "error", output: out.text, truncated: out.truncated, images: [], ts })];
+				const media = mediaOf(undefined, this.cwd, m.output ?? "");
+				const out = clip(media.text);
+				return [this.upsert({ kind: "tool", id: msgId, name: "bash", args: { command: m.command }, status: m.exitCode === 0 ? "done" : "error", output: out.text, truncated: out.truncated, images: media.images, ts })];
 			}
 			case "custom":
 				if (m.display === false) return [];

@@ -8,10 +8,11 @@ import { back } from "../lib/router.ts";
 import { watch } from "../lib/socket.ts";
 import { useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
-import { Back, Bell, BellOff } from "./Icons.tsx";
+import { Back, Bell, BellOff, More } from "./Icons.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
 import { ApprovalCard, DialogCard, MessageList } from "./Messages.tsx";
+import { SessionMenu } from "./SessionMenu.tsx";
 import { Button, Empty, IconButton } from "./ui.tsx";
 
 /** Status plus short moods: "done" and "error" show for a moment after a run ends. */
@@ -57,6 +58,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 	const st = view?.state?.status ?? summary?.status;
 	const { mood, seconds } = useMood(st);
 	const [seed] = useState(() => Math.floor(Math.random() * 100));
+	const [menu, setMenu] = useState(false);
 
 	useEffect(() => {
 		watch([sessionKey]);
@@ -119,8 +121,14 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 							{summary.followed ? <Bell /> : <BellOff />}
 						</IconButton>
 					)}
+					{summary && (
+						<IconButton label="Name, pin and color" onClick={() => setMenu(true)}>
+							<More />
+						</IconButton>
+					)}
 				</div>
 			</header>
+			{menu && summary && <SessionMenu s={summary} onClose={() => setMenu(false)} />}
 
 			{view?.error && !items.length ? (
 				<Empty title="Could not open this session" action={<Button onClick={() => void loadSession(sessionKey)}>Try again</Button>}>

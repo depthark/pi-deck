@@ -3,7 +3,7 @@
 import type { ClientEvent, ServerEvent } from "../../shared/protocol.ts";
 import { loadSession, loadSessions } from "./actions.ts";
 import { play } from "./sound.ts";
-import { appendDelta, getState, setState, updateView, upsertItem } from "./store.ts";
+import { appendDelta, getState, setState, subscribe, updateView, upsertItem } from "./store.ts";
 
 let ws: WebSocket | undefined;
 let retry = 0;
@@ -26,6 +26,18 @@ export function watchStatus(on: boolean): void {
 	sendNow({ t: "status", on });
 }
 
+// The session on screen, so the server sends no notification for what you are looking at.
+let viewing: string | null = null;
+function syncViewing(force = false): void {
+	const r = getState().route;
+	const next = r.name === "session" && document.visibilityState === "visible" ? r.key : null;
+	if (next === viewing && !force) return;
+	viewing = next;
+	sendNow({ t: "viewing", key: next });
+}
+subscribe(() => syncViewing());
+document.addEventListener("visibilitychange", () => syncViewing());
+
 export function connect(): void {
 	clearTimeout(timer);
 	const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
@@ -37,6 +49,7 @@ export function connect(): void {
 		setState({ conn: "open" });
 		sendNow({ t: "watch", keys: watched });
 		if (statusOn) sendNow({ t: "status", on: true });
+		syncViewing(true);
 		if (everOpened) {
 			void loadSessions();
 			for (const k of watched) void loadSession(k, true);

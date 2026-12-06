@@ -22,7 +22,13 @@ export interface SessionSummary {
 	writable: boolean;
 	/** Archived sessions are older than the live window; read-only. */
 	archived: boolean;
+	/** Set by the user in pi-deck. */
+	pinned?: boolean;
+	color?: SessionColor;
 }
+
+export const SESSION_COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
+export type SessionColor = (typeof SESSION_COLORS)[number];
 
 export interface Usage {
 	input: number;
@@ -43,6 +49,8 @@ export type ChatItem =
 			kind: "assistant";
 			id: string;
 			blocks: Block[];
+			/** Pictures the reply points to (files it names). */
+			images?: string[];
 			model?: string;
 			usage?: Usage;
 			/** Generation speed, wall time, energy; filled when the message ends. */
@@ -172,22 +180,31 @@ export interface RepoInfo {
 	behind?: number;
 	/** Changed and untracked files. */
 	changes?: number;
-	remote?: { url: string; host: string; web?: string; gitlab: boolean };
+	remote?: { url: string; host: string; web?: string; forge?: ForgeId };
 }
 
-export interface GitLabStatus {
-	/** Instance URL, e.g. https://gitlab.com. */
+export type ForgeId = "gitlab" | "github";
+
+export interface ForgeStatus {
+	forge: ForgeId;
+	/** Instance URL, e.g. https://gitlab.com or https://github.com. */
 	base: string;
 	clientId?: string;
+	/** GitHub wants the client secret too; it stays on the server once given. */
+	needsSecret: boolean;
+	hasSecret: boolean;
 	connected: boolean;
 	user?: { username: string; name: string };
-	/** Redirect URIs to register in the GitLab application, one per address pi-deck answers on. */
+	/** Callback URLs to register in the OAuth application, one per address pi-deck answers on
+	 *  (the one the browser uses first). */
 	redirectUris: string[];
-	/** Set when the stored login stopped working (revoked or expired refresh token). */
+	/** Set when the stored login stopped working (revoked or expired). */
 	error?: string;
 }
 
-export interface GitLabProject {
+/** A GitLab project or GitHub repository. */
+export interface RemoteProject {
+	forge: ForgeId;
 	id: number;
 	name: string;
 	path: string;
@@ -199,9 +216,9 @@ export interface GitLabProject {
 	local?: string;
 }
 
-export interface GitLabNamespace {
-	id: number;
-	name: string;
+/** Where a new repository can go: the user, a GitLab group or a GitHub organization. */
+export interface RemoteOwner {
+	id: string;
 	fullPath: string;
 	kind: "user" | "group";
 }
@@ -212,8 +229,9 @@ export interface LocalRepo {
 	remote?: string;
 }
 
-/** Where a new session runs: an existing folder, a GitLab project (cloned on demand) or a new local folder. */
-export type SessionTarget = { kind: "folder"; path: string } | { kind: "gitlab"; projectId: number } | { kind: "new"; name: string };
+/** Where a new session runs: an existing folder, a GitLab or GitHub repository (cloned on demand)
+ *  or a new local folder. */
+export type SessionTarget = { kind: "folder"; path: string } | { kind: "remote"; forge: ForgeId; id: number } | { kind: "new"; name: string };
 
 /** Server → client over the WebSocket. */
 export type ServerEvent =
@@ -236,6 +254,8 @@ export type ServerEvent =
 export type ClientEvent =
 	| { t: "watch"; keys: string[] }
 	| { t: "status"; on: boolean }
+	/** The session open in a visible window, or null: it gets no notifications while you look at it. */
+	| { t: "viewing"; key: string | null }
 	| { t: "ping" };
 
 export const LIMITS = {

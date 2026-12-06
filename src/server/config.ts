@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import type { Settings } from "../shared/protocol.ts";
+import type { SessionColor, Settings } from "../shared/protocol.ts";
 
 export const HOME = path.resolve(process.env.PI_DECK_HOME || path.join(os.homedir(), ".pi-deck"));
 const CONFIG_FILE = path.join(HOME, "config.json");
@@ -74,17 +74,29 @@ export interface State {
 	/** Session files created in pi-deck (resolved paths), so they stay writable after a restart. */
 	deckSessions: string[];
 	settings?: Partial<Settings>;
-	gitlab?: GitLabState;
+	gitlab?: ForgeState;
+	github?: ForgeState;
+	/** Name, pin and color the user gave a session, by session id. */
+	sessionMeta: Record<string, SessionMeta>;
 }
 
-/** GitLab connection. Tokens never leave the server; git gets them through the credential helper. */
-export interface GitLabState {
+export interface SessionMeta {
+	title?: string;
+	pinned?: boolean;
+	color?: SessionColor;
+}
+
+/** A GitLab or GitHub connection. Tokens and the client secret never leave the server; git gets the
+ *  token through the credential helper. */
+export interface ForgeState {
 	base: string;
 	clientId: string;
+	clientSecret?: string;
 	auth?: {
 		accessToken: string;
-		refreshToken: string;
-		expiresAt: number;
+		/** Missing for tokens that do not expire (GitHub OAuth Apps). */
+		refreshToken?: string;
+		expiresAt?: number;
 		/** The redirect URI and PKCE verifier the login used; GitLab wants them again on refresh. */
 		redirectUri: string;
 		verifier: string;
@@ -194,6 +206,8 @@ export function loadState(): State {
 		deckSessions: s.deckSessions ?? [],
 		settings: s.settings,
 		gitlab: s.gitlab,
+		github: s.github,
+		sessionMeta: s.sessionMeta ?? {},
 	};
 	return stateCache;
 }

@@ -5,7 +5,8 @@ import type {
 	ChatItem,
 	DeckNotification,
 	Dialog,
-	GitLabStatus,
+	ForgeId,
+	ForgeStatus,
 	IntegrationStatus,
 	SessionSnapshot,
 	SessionState,
@@ -43,7 +44,7 @@ export interface AppState {
 	status?: StatusReport;
 	integrations: IntegrationStatus[];
 	settings?: Settings;
-	gitlab?: GitLabStatus;
+	forges: Partial<Record<ForgeId, ForgeStatus>>;
 	toast?: { id: number; text: string; kind: "info" | "error" };
 }
 
@@ -55,6 +56,7 @@ let state: AppState = {
 	sessions: {},
 	sessionsLoaded: false,
 	recentCwds: [],
+	forges: {},
 	workspace: "",
 	views: {},
 	notifications: [],

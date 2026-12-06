@@ -23,6 +23,13 @@
 	--user-fg: #ffffff;
 	--shadow: 0 1px 2px rgb(15 16 20 / 0.06), 0 8px 24px rgb(15 16 20 / 0.06);
 	--radius: 14px;
+	/* Session colors the user picks; dots and bars only. */
+	--tag-red: #e5484d;
+	--tag-orange: #ef6c1a;
+	--tag-yellow: #d4a106;
+	--tag-green: #2f9e64;
+	--tag-blue: #0b84e8;
+	--tag-purple: #8e4ec6;
 	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, sans-serif;
 	--mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 	color-scheme: light;
@@ -49,6 +56,12 @@
 		--user-fg: #eceef2;
 		--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
 		color-scheme: dark;
+		--tag-red: #ff6369;
+		--tag-orange: #ff8b3e;
+		--tag-yellow: #f5c33b;
+		--tag-green: #3dd68c;
+		--tag-blue: #70b8ff;
+		--tag-purple: #bf7af0;
 	}
 }
 :root[data-theme="dark"] {
@@ -71,6 +84,12 @@
 	--user-fg: #eceef2;
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
 	color-scheme: dark;
+	--tag-red: #ff6369;
+	--tag-orange: #ff8b3e;
+	--tag-yellow: #f5c33b;
+	--tag-green: #3dd68c;
+	--tag-blue: #70b8ff;
+	--tag-purple: #bf7af0;
 }
 
 @theme inline {
@@ -142,9 +161,21 @@ button:disabled {
 }
 
 /* Long chat lists: off-screen messages skip layout and paint. */
+/* Rows of chips that scroll sideways without a visible bar. */
+.scroll-quiet {
+	scrollbar-width: none;
+}
+.scroll-quiet::-webkit-scrollbar {
+	display: none;
+}
+
+/* Off-screen messages skip rendering. Only the height is a placeholder: a placeholder width
+   (contain-intrinsic-size: auto 120px sets both) made old messages change width while scrolling
+   back through a long chat, and the list grew a sideways scrollbar. */
 .msg {
 	content-visibility: auto;
-	contain-intrinsic-size: auto 120px;
+	contain-intrinsic-block-size: auto 120px;
+	max-width: 100%;
 }
 
 /* ---------------------------------------------------------------- markdown */

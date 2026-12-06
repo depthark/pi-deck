@@ -8,7 +8,7 @@ import { setPrefs, usePrefs } from "../lib/prefs.ts";
 import { disablePush, enablePush, pushSupport } from "../lib/push.ts";
 import { play, unlockAudio } from "../lib/sound.ts";
 import { setState, toast, useStore } from "../lib/store.ts";
-import { GitLabSection } from "./Repo.tsx";
+import { ForgeSections } from "./Repo.tsx";
 import { Button, Row, Section, Segmented, Sheet, Toggle } from "./ui.tsx";
 
 interface DeviceInfo {
@@ -202,7 +202,7 @@ export function Settings() {
 				</Section>
 			)}
 
-			<GitLabSection />
+			<ForgeSections />
 
 			<Section title="Voice">
 				<Row label="Dictation language" detail="Used by the microphone button." htmlFor="dict-lang">

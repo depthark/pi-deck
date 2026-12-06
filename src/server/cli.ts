@@ -33,7 +33,7 @@ Usage:
   pi-deck service install      Start pi-deck at login
   pi-deck service uninstall    Remove the login item
   pi-deck doctor               Check the setup
-  pi-deck git-credential get   git credential helper for the connected GitLab (set up by pi-deck)
+  pi-deck git-credential get   git credential helper for the connected GitLab and GitHub (set up by pi-deck)
   pi-deck --version
 
 Config: ${paths.config}`;

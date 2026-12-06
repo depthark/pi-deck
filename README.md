@@ -8,19 +8,23 @@ pi-deck runs on the same computer as pi and uses pi's own SDK, so your models, s
 MCP servers and settings work exactly as they do in the terminal.
 
 - **Chat with full output.** Streaming answers, Markdown and code, every tool call with its
-  arguments and output, reasoning on demand, images in and out, stop and steer.
+  arguments and output, reasoning on demand, images in and out, stop and steer. Screenshots and
+  pictures the agent saves show up in the chat: pi-deck picks up image files a reply or a tool
+  names, and PNGs a tool prints as base64.
 - **Every session in one list.** Sessions you start in pi-deck, sessions from `pi` in a terminal,
   and sessions of other programs that use pi (for example a chat bot) shown live as they run.
+  Pin, rename and color sessions (the ⋯ button in the list or in the chat header).
 - **Notifications.** Push to your phone and a short sound when a run finishes, fails or needs you,
-  plus `pi-deck notify` for your own scripts.
+  plus `pi-deck notify` for your own scripts. Nothing is sent for a session you have open in a
+  visible window.
 - **Approvals.** Optionally make the agent ask before `bash`, `write` or `edit`, and answer from
   your phone.
 - **Status.** Models, skills, extensions and MCP servers, plus a llama.cpp server or router
   (load and unload models), the GPU and WattLlama power readings when they are there.
 - **Voice.** Dictation in the browser, and voice messages through any Whisper-compatible server.
-- **Repositories.** Pick where a session works from a list under the chat: your GitLab projects
-  (cloned on first use), git folders in your workspace, or a new local project. Switch or create
-  branches, and turn a local folder into a new GitLab repository with one push.
+- **Repositories.** Pick where a session works from a list under the chat: your GitHub and
+  GitLab repositories (cloned on first use), git folders in your workspace, or a new local
+  project. Switch or create branches, and turn a local folder into a new repository with one push.
 - **π.** A small animated companion that shows what the agent is doing.
 
 Remote access goes through [Tailscale](https://tailscale.com): pi-deck never listens on your
@@ -146,11 +150,27 @@ curl -X POST http://127.0.0.1:4317/api/notify \
   -H "Content-Type: application/json" -d '{"title":"nightly","body":"Backup finished","kind":"done"}'
 ```
 
-### GitLab
+### GitHub and GitLab
 
-pi-deck signs in to GitLab (gitlab.com or your own instance) with OAuth, the way hosted coding
-agents do: **Connect GitLab** sends you to GitLab, you allow access to your projects, and you
-come back. Because pi-deck runs at your own address, you register the GitLab application once:
+pi-deck signs in to GitHub (github.com or GitHub Enterprise Server) and GitLab (gitlab.com or your
+own instance) with OAuth, the way hosted coding agents do: **Connect** sends you there, you allow
+access to your repositories, and you come back. Both can be connected at once. Because pi-deck
+runs at your own address, you register the application once.
+
+**GitHub** (an OAuth App):
+
+1. Open **Settings → Developer settings → OAuth Apps → New OAuth App** and name it `pi-deck`.
+2. Homepage URL and **Authorization callback URL**: copy them from pi-deck under
+   **Settings → GitHub**. GitHub takes one callback URL, so connect from that address (for
+   example your Tailscale address); afterwards every device uses the connection.
+3. Register, then **Generate a new client secret**.
+4. Paste the Client ID and the secret in pi-deck and connect. pi-deck asks for the `repo` and
+   `read:org` scopes (all repositories, and the organizations you can create them in).
+
+The secret stays in `state.json` next to the token. GitHub OAuth App tokens do not expire;
+**Disconnect** revokes the grant.
+
+**GitLab**:
 
 1. In GitLab, open **Preferences → Applications** and add an application named `pi-deck`.
 2. As Redirect URIs, paste the addresses shown in pi-deck under **Settings → GitLab** (one per
@@ -162,18 +182,18 @@ come back. Because pi-deck runs at your own address, you register the GitLab app
 
 What it does then:
 
-- **New session → Repository** lists your GitLab projects next to the git folders in
-  `workspace`. A project is cloned into `workspace/<project>` the first time; an existing clone
-  with the same remote is reused.
+- **New session → Repository** lists your GitHub and GitLab repositories next to the git
+  folders in `workspace`. A repository is cloned into `workspace/<name>` the first time; an
+  existing clone with the same remote is reused.
 - **New local project** creates `workspace/<name>` with an empty repository on `master`.
 - **Under the chat** you see the repository, the branch (switch or create one while the agent is
   idle), how far it is ahead or behind, and changed files. Before the first message you can still
   pick another repository.
-- **Create GitLab repo** (for a folder without a remote) creates the project in your namespace
-  or a group, private by default, adds an `Initial commit` if there is none yet, and pushes the
-  current branch.
+- **Create repo** (for a folder without a remote) creates the repository on GitHub or GitLab
+  (you pick when both are connected), in your account, an organization or a group, private by
+  default, adds an `Initial commit` if there is none yet, and pushes the current branch.
 - **The agent pushes as usual.** pi-deck adds a git credential helper to the repositories it
-  clones or creates (`pi-deck git-credential`), scoped to your GitLab's address. `git push` from
+  clones or creates (`pi-deck git-credential`), scoped to that host. `git push` from
   the agent just works, the token is refreshed automatically, and it is never put in the agent's
   environment or in a remote URL.
 
