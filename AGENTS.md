@@ -34,6 +34,7 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | `src/server/git.ts` | Folder state for the repo bar, local repositories, clone, new local project, publish, credential helper setup. |
 | `src/server/pi.ts` | SDK access: model runtime, resource loader with the CLI's built-in extensions, status overview. |
 | `src/server/config.ts` | `~/.pi-deck/config.json` (user) and `state.json` (pi-deck, secrets, owner-only). |
+| `desktop/` | Electron app: `main.ts` runs `dist/server/cli.js` in a utility process (or uses a running server), the window, tray, quick prompt, native notifications, updates; `preload.cts` is the only bridge to the page (`window.piDeckDesktop`, used by `src/web/lib/desktop.ts`). Packaged by `electron-builder.yml`; `.github/workflows/release.yml` builds installers for a release. |
 | `src/web/` | React 19 + Vite + Tailwind 4 app. `lib/` holds store, socket, API, media, `tools.ts` (tool calls in words, diffs); `components/` the screens (`Steps.tsx` renders tool calls, `Activity.tsx` the working line, Activity and Changes sheets). |
 | `agents/skills/` | Skills for agents that use pi-deck: `pi-deck-setup` installs and configures it for a user. |
 | `docs/` | GitHub Pages site (`index.html`, `assets/`) and `competitive-analysis.md`. |
@@ -66,6 +67,9 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
   links get `rel="noopener noreferrer nofollow"`.
 - **Server-side fetches go only to configured URLs** (llama.cpp, WattLlama, STT, relays), the connected GitHub / GitLab instance, or
   known push services (`PUSH_HOSTS` in `notify.ts`).
+- **The desktop shell trusts only pi-deck's pages.** Windows are sandboxed with context isolation;
+  navigation and new windows outside the server's origin open in the browser; every IPC handler
+  checks the sender's frame URL. The preload exposes a fixed list of calls, never `ipcRenderer`.
 - **Recordings never touch disk.** Audio for speech to text stays in memory.
 - **GitHub and GitLab tokens stay on the server** (and the GitHub client secret). They live in `state.json`, go to git only through
   `POST /api/git/credential` (CLI device on loopback, connected host only), and never into the
@@ -114,6 +118,8 @@ npm test            # unit tests
 npm run typecheck   # server and web
 npm run build       # dist/web, dist/server
 npm run demo        # separate pi-deck with made-up sessions on :4399
+npm run desktop     # build and run the desktop app (uses a running pi-deck if there is one)
+npm run dist:desktop  # installer for this system in release/
 ```
 
 ## Conventions

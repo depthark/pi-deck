@@ -1,0 +1,41 @@
+# The desktop app: Electron runs the same server (dist/server) and web app (dist/web) as the npm
+# package. Build with `npm run dist:desktop`; CI builds the installers for a release.
+appId: dev.pi-deck.desktop
+productName: pi-deck
+copyright: Copyright © depthark and contributors
+# The npm package has no "main" (it is a CLI); the app starts here.
+extraMetadata:
+  main: dist/desktop/main.js
+directories:
+  output: release
+  buildResources: desktop/build
+files:
+  - dist/**
+  - package.json
+  - "!dist/**/*.map"
+# Plain files: the server runs in a utility process and pi loads extensions and skills from disk.
+asar: false
+# @lydell/node-pty ships prebuilt Node-API binaries that load in Electron as they are.
+npmRebuild: false
+icon: dist/web/icons/icon-512.png
+publish:
+  provider: github
+  owner: depthark
+  repo: pi-deck
+win:
+  target: nsis
+  artifactName: pi-deck-${version}-windows-${arch}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.developer-tools
+  artifactName: pi-deck-${version}-macos-${arch}.${ext}
+linux:
+  target: AppImage
+  category: Development
+  artifactName: pi-deck-${version}-linux-${arch}.${ext}

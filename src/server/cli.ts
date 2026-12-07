@@ -118,6 +118,8 @@ async function serve(args: string[]): Promise<void> {
 	};
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
+	// In the desktop app the server is a utility process; Windows has no SIGTERM, so the app asks.
+	(process as unknown as { parentPort?: { on(e: "message", f: (m: { data: unknown }) => void): void } }).parentPort?.on("message", (m) => m.data === "stop" && stop());
 	process.on("unhandledRejection", (e) => console.error("[unhandled]", e));
 }
 

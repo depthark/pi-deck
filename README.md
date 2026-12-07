@@ -127,6 +127,27 @@ npm link               # optional: puts the pi-deck command on your PATH
 node dist/server/cli.js --open
 ```
 
+### Desktop app
+
+Prefer an app to Node? Download the installer for your system from the
+[latest release](https://github.com/depthark/pi-deck/releases/latest): `.exe` for Windows, `.dmg`
+for macOS on Apple silicon, `.AppImage` for Linux. It contains pi-deck's server, so Node is not
+needed; pi still has to be set up (`~/.pi/agent`). It pairs itself on the first start.
+
+- **Tray.** The icon shows a dot while an agent works, needs you or failed; its menu lists them.
+  Closing the window keeps pi-deck running, so your phone still reaches it. Quit is in the tray menu.
+- **Quick prompt.** Ctrl+Alt+Space (Cmd+Shift+Space on a Mac) opens a small window from anywhere:
+  continue the latest session or start a new one. Change the shortcut in Settings → Desktop.
+- **Notifications.** Native ones, with Allow / Deny for approvals and a reply field, and a badge.
+- **Updates.** Checked every 6 hours; installed when pi-deck quits (Windows, Linux) or offered as a
+  download (macOS).
+
+If pi-deck already runs on the port (from npm), the app uses that server instead of its own.
+
+The installers are not signed yet. Windows SmartScreen says "Windows protected your PC": click
+**More info**, then **Run anyway**. On macOS, open the app once with right click → **Open**, or run
+`xattr -cr /Applications/pi-deck.app`. An Intel Mac can use the npm install above.
+
 ### Start at login
 
 ```bash

@@ -3,7 +3,7 @@
 // window shows the same web app. On top: a tray icon with the agents' state, native
 // notifications (Allow / Deny, reply), a badge, a global shortcut and a quick-prompt window.
 // If a pi-deck server already answers on the port (an npm install), the app uses that one.
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, Tray, utilityProcess, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, Menu, nativeImage, nativeTheme, Notification, session, shell, Tray, utilityProcess, type UtilityProcess } from "electron";
 import electronUpdater from "electron-updater";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,7 +21,8 @@ const LOG = path.join(HOME, "pi-deck.log");
 type Status = { working: number; waiting: number; failed: number; sessions: { key: string; title: string; status: string }[] };
 type Settings = { shortcut: string; openAtLogin: boolean };
 
-const DEFAULTS: Settings = { shortcut: "CommandOrControl+Alt+Space", openAtLogin: true };
+// Cmd+Option+Space is Finder search and Ctrl+Option+Space switches input sources on a Mac.
+const DEFAULTS: Settings = { shortcut: process.platform === "darwin" ? "Command+Shift+Space" : "Control+Alt+Space", openAtLogin: true };
 
 let main: BrowserWindow | undefined;
 let quick: BrowserWindow | undefined;
@@ -231,8 +232,9 @@ function registerShortcut(): string | undefined {
 function setOpenAtLogin(on: boolean): void {
 	settings.openAtLogin = on;
 	saveSettings();
-	// Started at login, the app opens to the tray only.
-	app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] });
+	// Started at login, the app opens to the tray only. A development run (electron dist/…) would
+	// register the bare Electron binary, so only the installed app does.
+	if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] });
 	refreshTray();
 }
 
@@ -259,17 +261,22 @@ async function checkUpdates(manual = false): Promise<string> {
 
 // ---------------------------------------------------------------- bridge to the web app
 
-ipcMain.on("status", (_e, s: Status) => {
+/** Only pi-deck's own pages talk to the app; the navigation guard keeps others out, this too. */
+const trusted = (e: IpcMainEvent | IpcMainInvokeEvent) => (e.senderFrame?.url ?? "").startsWith(`${origin()}/`);
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+ipcMain.on("status", (e, s: Status) => {
+	if (!trusted(e)) return;
 	status = s;
 	refreshTray();
 });
 
 ipcMain.on("notify", (e, n: { id: string; kind: string; title: string; body: string; sessionKey?: string; approvalId?: string }) => {
-	if (!Notification.isSupported()) return;
+	if (!trusted(e) || !Notification.isSupported()) return;
 	const approval = !!n.approvalId;
 	const note = new Notification({
-		title: n.title,
-		body: n.body,
+		title: text(n.title, 120),
+		body: text(n.body, 400),
 		icon: iconPath,
 		silent: false,
 		urgency: n.kind === "waiting" || n.kind === "error" ? "critical" : "normal",
@@ -297,8 +304,9 @@ ipcMain.on("notify", (e, n: { id: string; kind: string; title: string; body: str
 	note.show();
 });
 
-ipcMain.handle("settings", () => ({ ...settings, version: app.getVersion(), platform: process.platform, update }));
-ipcMain.handle("set-settings", (_e, patch: Partial<Settings>) => {
+ipcMain.handle("settings", (e) => trusted(e) && ({ ...settings, version: app.getVersion(), platform: process.platform, update }));
+ipcMain.handle("set-settings", (e, patch: Partial<Settings>) => {
+	if (!trusted(e)) return { error: "Not allowed." };
 	if (typeof patch.shortcut === "string") {
 		const prev = settings.shortcut;
 		settings.shortcut = patch.shortcut.trim().slice(0, 60);
@@ -314,9 +322,10 @@ ipcMain.handle("set-settings", (_e, patch: Partial<Settings>) => {
 	refreshTray();
 	return { ...settings };
 });
-ipcMain.handle("check-updates", () => checkUpdates());
-ipcMain.on("hide-quick", () => quick?.hide());
-ipcMain.on("open-main", (_e, key?: string) => {
+ipcMain.handle("check-updates", (e) => (trusted(e) ? checkUpdates() : ""));
+ipcMain.on("hide-quick", (e) => trusted(e) && quick?.hide());
+ipcMain.on("open-main", (e, key?: string) => {
+	if (!trusted(e)) return;
 	quick?.hide();
 	void showMain(typeof key === "string" ? key : undefined);
 });
@@ -326,9 +335,19 @@ ipcMain.on("open-main", (_e, key?: string) => {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
 	app.on("second-instance", () => void showMain());
-	app.on("before-quit", () => {
+	app.on("before-quit", (e) => {
 		quitting = true;
-		server?.kill();
+		if (!server) return;
+		// Let the server save its state and stop the agents, then quit; kill it after 3 s.
+		e.preventDefault();
+		const s = server;
+		const force = setTimeout(() => s.kill(), 3000);
+		s.once("exit", () => {
+			clearTimeout(force);
+			server = undefined;
+			app.quit();
+		});
+		s.postMessage("stop");
 	});
 	app.on("will-quit", () => globalShortcut.unregisterAll());
 	app.on("window-all-closed", () => {

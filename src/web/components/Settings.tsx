@@ -2,6 +2,7 @@ import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
 import { loadSettings, saveSettings } from "../lib/actions.ts";
 import { api } from "../lib/api.ts";
+import { desktop, type DesktopSettings } from "../lib/desktop.ts";
 import { ago } from "../lib/format.ts";
 import { PERSONAS } from "../lib/persona.ts";
 import { setPrefs, usePrefs } from "../lib/prefs.ts";
@@ -66,6 +67,66 @@ function AddDevice({ onClose }: { onClose: () => void }) {
 				</div>
 			)}
 		</Sheet>
+	);
+}
+
+/** An Electron accelerator from a key press: at least one modifier and one other key. */
+function accelerator(e: React.KeyboardEvent): string | undefined {
+	const key = e.key.length === 1 ? e.key.toUpperCase() : e.key === " " ? "Space" : /^(F\d{1,2}|Enter|Tab|Backspace|Delete|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(e.key) ? e.key.replace("Arrow", "") : undefined;
+	const mods = [e.ctrlKey && "CommandOrControl", e.metaKey && !e.ctrlKey && "CommandOrControl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
+	if (!key || !mods.length) return undefined;
+	return [...new Set(mods), key === " " ? "Space" : key].join("+");
+}
+
+const shown = (a: string, mac: boolean) => a.replace("CommandOrControl", mac ? "Cmd" : "Ctrl").replace("Command", "Cmd").replace("Control", "Ctrl").replaceAll("+", " + ");
+
+/** Only in the desktop app: the quick-prompt shortcut, start at login, updates. */
+function DesktopSection() {
+	const [d, setD] = useState<DesktopSettings>();
+	const [recording, setRecording] = useState(false);
+	const [note, setNote] = useState<string>();
+	useEffect(() => {
+		void desktop?.settings().then(setD);
+	}, []);
+	if (!desktop || !d) return null;
+	const mac = d.platform === "darwin";
+	const set = async (p: Partial<Pick<DesktopSettings, "shortcut" | "openAtLogin">>) => {
+		const r = await desktop!.setSettings(p);
+		if (r.error) toast(r.error, "error");
+		else setD({ ...d, ...r });
+	};
+	return (
+		<Section title="Desktop" footer={note ?? `pi-deck ${d.version}. Closing the window keeps it in the tray, with agents and phone access running.`}>
+			<Row label="Quick prompt" detail={recording ? "Press the new shortcut, Esc to cancel" : "Opens a small window from anywhere."} htmlFor="shortcut">
+				<button
+					id="shortcut"
+					type="button"
+					onClick={() => setRecording(true)}
+					onBlur={() => setRecording(false)}
+					onKeyDown={(e) => {
+						if (!recording) return;
+						e.preventDefault();
+						if (e.key === "Escape") return setRecording(false);
+						const a = accelerator(e);
+						if (a) {
+							setRecording(false);
+							void set({ shortcut: a });
+						}
+					}}
+					className={`min-h-9 rounded-lg px-3 font-mono text-[14px] ${recording ? "bg-brand text-brand-fg" : "bg-sunken"}`}
+				>
+					{recording ? "…" : d.shortcut ? shown(d.shortcut, mac) : "Off"}
+				</button>
+			</Row>
+			<Row label="Start at login" detail="Opens to the tray." htmlFor="login">
+				<Toggle id="login" label="Start at login" checked={d.openAtLogin} onChange={(openAtLogin) => void set({ openAtLogin })} />
+			</Row>
+			<Row label="Updates" detail={d.update ? `Version ${d.update.version} is available.` : mac ? "Checked every 6 hours; download new versions from GitHub." : "Checked every 6 hours, installed when pi-deck quits."}>
+				<Button kind="plain" small onClick={() => void desktop!.checkUpdates().then(setNote)}>
+					Check now
+				</Button>
+			</Row>
+		</Section>
 	);
 }
 
@@ -140,10 +201,14 @@ export function Settings() {
 				</Row>
 			</Section>
 
+			<DesktopSection />
+
 			<Section
 				title="Notifications"
 				footer={
-					support === "ios-needs-install"
+					desktop
+						? "The desktop app shows them as system notifications while its window is not in front."
+						: support === "ios-needs-install"
 						? "On iPhone, push works only for the app on the Home Screen: tap Share, then Add to Home Screen, and open pi-deck from there."
 						: support === "insecure"
 							? "Push needs HTTPS. Open pi-deck through its Tailscale address (pi-deck remote enable)."
@@ -152,10 +217,12 @@ export function Settings() {
 								: undefined
 				}
 			>
-				<Row label="Push to this device" detail={pushOn ? "On" : "Off"} htmlFor="push">
-					<Toggle id="push" label="Push to this device" checked={pushOn} onChange={(on) => !pushBusy && support === "ok" && void togglePush(on)} />
-				</Row>
-				{pushOn && (
+				{!desktop && (
+					<Row label="Push to this device" detail={pushOn ? "On" : "Off"} htmlFor="push">
+						<Toggle id="push" label="Push to this device" checked={pushOn} onChange={(on) => !pushBusy && support === "ok" && void togglePush(on)} />
+					</Row>
+				)}
+				{pushOn && !desktop && (
 					<Row label="Send a test notification">
 						<Button kind="plain" onClick={() => void api.post("/api/push/test").catch((e) => toast(e.message, "error"))}>Send</Button>
 					</Row>

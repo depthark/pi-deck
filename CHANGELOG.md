@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Desktop app for Windows, macOS (Apple silicon) and Linux: pi-deck and its server in one install,
+  no Node needed. It lives in the tray, whose icon shows when an agent works, needs you or failed;
+  closing the window keeps it running for your phone. A global shortcut (Ctrl+Alt+Space, Cmd+Shift+Space on a Mac)
+  opens a small quick-prompt window that continues the latest session or starts one. Notifications
+  are native, with Allow / Deny and a reply field, plus a badge on the taskbar or dock. Settings →
+  Desktop sets the shortcut, start at login and updates (installed on quit on Windows and Linux).
+  When a pi-deck already runs on the port, the app uses it instead of starting its own.
+- Installers are built by CI for each release and attached to it. They are not signed yet: see the
+  README for the first start.
+
 ## 0.3.4
 
 - Edit a sent message: Edit under it takes the conversation back to just before it and puts the
