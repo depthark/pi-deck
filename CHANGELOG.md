@@ -11,6 +11,11 @@
   When a pi-deck already runs on the port, the app uses it instead of starting its own.
 - Installers are built by CI for each release and attached to it. They are not signed yet: see the
   README for the first start.
+- Sheets fade their backdrop in, toasts rise in, and answers wrap without a lonely last word.
+- Website: the desktop app, every feature since 0.3 with an icon, a row of phone screenshots, an
+  FAQ, and π in the header. Sections rise into view as you scroll (not with reduced motion).
+- Docs: a parity table with pi-web, pi-desktop and pi-app in `docs/competitive-analysis.md`, and
+  the 0.4.0 security and performance audit in `docs/audit.md`.
 
 ## 0.3.4
 

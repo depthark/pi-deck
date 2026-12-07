@@ -633,6 +633,35 @@ button:disabled {
 .sheet-in {
 	animation: sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* The dimmed backdrop fades in with the sheet instead of snapping on. */
+.backdrop-in {
+	animation: backdrop-in 0.18s ease-out;
+}
+@keyframes backdrop-in {
+	from {
+		background-color: transparent;
+	}
+}
+
+/* Toasts rise in from their first frame (@starting-style); older browsers just show them. */
+.toast {
+	transition:
+		opacity 0.18s ease-out,
+		translate 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+	@starting-style {
+		opacity: 0;
+		translate: 0 12px;
+	}
+}
+
+/* Answers and headings wrap without a lonely last word or a ragged block. */
+.md p,
+.md li {
+	text-wrap: pretty;
+}
+.md :is(h1, h2, h3, h4) {
+	text-wrap: balance;
+}
 
 @media (prefers-reduced-motion: reduce) {
 	*,

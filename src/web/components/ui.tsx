@@ -91,7 +91,7 @@ export function Sheet({ title, onClose, children, wide }: { title: string; onClo
 	// Through a portal: a transformed or filtered ancestor would otherwise become the containing
 	// block of this fixed overlay and clip it.
 	return createPortal(
-		<div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+		<div className="backdrop-in fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`sheet-in w-full ${wide ? "md:max-w-2xl" : "md:max-w-md"} max-h-[88dvh] overflow-y-auto rounded-t-[20px] md:rounded-[20px] bg-surface shadow-[var(--shadow)] safe-bottom`}>
 				<div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-surface px-5 pt-4 pb-2">
 					<h2 className="text-[17px] font-semibold">{title}</h2>

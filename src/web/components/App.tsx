@@ -149,7 +149,7 @@ export function App() {
 			{quick && <QuickSwitch onClose={() => setQuick(false)} />}
 			{toast && (
 				<div role={toast.kind === "error" ? "alert" : "status"} className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 md:bottom-6">
-					<p className={`pointer-events-auto max-w-md rounded-2xl px-4 py-2.5 text-[14px] shadow-[var(--shadow)] ${toast.kind === "error" ? "bg-bad text-white" : "bg-fg text-bg"}`}>{toast.text}</p>
+					<p className={`toast pointer-events-auto max-w-md rounded-2xl px-4 py-2.5 text-[14px] shadow-[var(--shadow)] ${toast.kind === "error" ? "bg-bad text-white" : "bg-fg text-bg"}`}>{toast.text}</p>
 				</div>
 			)}
 		</div>
