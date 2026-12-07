@@ -1,6 +1,6 @@
 {
   "name": "pi-deck",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A web control deck for the pi coding agent: live sessions, tool calls, notifications and status, on your PC and your phone.",
   "license": "MIT",
   "author": "depthark",

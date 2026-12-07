@@ -97,8 +97,13 @@ async function ensureServer(): Promise<void> {
 
 /** The first time, pair this app like a browser: a one-time code from the server's CLI route. */
 async function startUrl(): Promise<string> {
-	const cookies = await session.defaultSession.cookies.get({ url: origin(), name: "pi_deck" });
-	if (cookies.length) return origin();
+	// Cookies belong to the host, not the port: one left by another pi-deck on 127.0.0.1, or by a
+	// device removed in Settings, is no pairing. Ask the server whether it still knows this one.
+	const [cookie] = await session.defaultSession.cookies.get({ url: origin(), name: "pi_deck" });
+	if (cookie) {
+		const r = await fetch(`${origin()}/api/me`, { headers: { Cookie: `pi_deck=${cookie.value}` }, signal: AbortSignal.timeout(3000) }).catch(() => undefined);
+		if (r?.ok) return origin();
+	}
 	const token = fs.readFileSync(path.join(HOME, "cli-token"), "utf8").trim();
 	const r = await fetch(`${origin()}/api/devices/code`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Pi-Deck": "1", "Content-Type": "application/json", Origin: origin() }, body: "{}" });
 	const { code } = (await r.json()) as { code: string };

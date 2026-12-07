@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Desktop app: it pairs itself again when its sign-in is no longer valid (the device was removed in
+  Settings, or the sign-in came from another pi-deck on this computer). It showed the pairing
+  screen instead.
+
 ## 0.4.0
 
 - Desktop app for Windows, macOS (Apple silicon) and Linux: pi-deck and its server in one install,
