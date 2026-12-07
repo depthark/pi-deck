@@ -192,6 +192,20 @@ export interface RepoInfo {
 	/** Changed and untracked files. */
 	changes?: number;
 	remote?: { url: string; host: string; web?: string; forge?: ForgeId };
+	/** Set when the folder is a pi-deck worktree: its branch and the branch it merges into. */
+	worktree?: { branch: string; base: string; repo: string };
+}
+
+/** A terminal tab of a session. */
+export interface TerminalInfo {
+	id: string;
+	sessionKey: string;
+	cwd: string;
+	shell: string;
+	title: string;
+	created: number;
+	/** Exit code once the shell has ended. */
+	exited?: number;
 }
 
 export type ForgeId = "gitlab" | "github";
@@ -242,7 +256,10 @@ export interface LocalRepo {
 
 /** Where a new session runs: an existing folder, a GitLab or GitHub repository (cloned on demand)
  *  or a new local folder. */
-export type SessionTarget = { kind: "folder"; path: string } | { kind: "remote"; forge: ForgeId; id: number } | { kind: "new"; name: string };
+export type SessionTarget = ({ kind: "folder"; path: string } | { kind: "remote"; forge: ForgeId; id: number } | { kind: "new"; name: string }) & {
+	/** Work in an isolated worktree on a new branch (git repositories only). */
+	worktree?: { name?: string };
+};
 
 /** Server → client over the WebSocket. */
 export type ServerEvent =

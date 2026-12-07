@@ -43,7 +43,9 @@ export const Pencil = (p: P) => <Icon {...p}><path d="M15.5 5.5l3 3M4.5 19.5l1-4
 export const FilePlus = (p: P) => <Icon {...p}><path d="M14 3.5H7.5A1.5 1.5 0 006 5v14a1.5 1.5 0 001.5 1.5h9A1.5 1.5 0 0018 19V7.5zM14 3.5V7.5h4M12 11v6M9 14h6" /></Icon>;
 export const Globe = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.3 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.3-3.5-8.5s1-5.9 3.5-8.5z" /></Icon>;
 export const Agent = (p: P) => <Icon {...p}><path d="M12 3.5l1.7 4.3 4.3 1.7-4.3 1.7L12 15.5l-1.7-4.3L6 9.5l4.3-1.7zM18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></Icon>;
-export const Activity = (p: P) => <Icon {...p}><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 10l2.5 2L8 14M12.5 14H16" /></Icon>;
+export const Activity = (p: P) => <Icon {...p}><path d="M10 6.5h10M10 12h10M10 17.5h10" /><circle cx="5" cy="6.5" r="1.4" fill="currentColor" stroke="none" /><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="5" cy="17.5" r="1.4" fill="currentColor" stroke="none" /></Icon>;
+export const TerminalWindow = (p: P) => <Icon {...p}><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 10l2.5 2L8 14M12.5 14H16" /></Icon>;
 export const Diff = (p: P) => <Icon {...p}><path d="M8 4v8M4 8h8M5 18h7M17 4v16M14 17l3 3 3-3" /></Icon>;
 export const Keyboard = (p: P) => <Icon {...p}><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7.5 14h9" /></Icon>;
+export const Layers = (p: P) => <Icon {...p}><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4" /></Icon>;
 export const External = (p: P) => <Icon {...p}><path d="M14 5h5v5M19 5l-8 8M17 14v4a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 015 18V8.5A1.5 1.5 0 016.5 7H10" /></Icon>;

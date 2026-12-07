@@ -26,6 +26,8 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
 | `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
 | `src/server/processes.ts` | Programs a finished tool call left running: process-table sampling while tools run, orphans named by the command, Stop (tracked pids only). |
+| `src/server/terminal.ts` | PTY terminals per session (`@lydell/node-pty`, loaded on first use), scrollback, the `/ws/term/<id>` socket. |
+| `src/server/worktrees.ts` | Isolated worktrees: create (`pi/<name>` in `~/.pi-deck/worktrees`), merge into the base, remove. |
 | `src/server/git.ts` | Folder state for the repo bar, local repositories, clone, new local project, publish, credential helper setup. |
 | `src/server/pi.ts` | SDK access: model runtime, resource loader with the CLI's built-in extensions, status overview. |
 | `src/server/config.ts` | `~/.pi-deck/config.json` (user) and `state.json` (pi-deck, secrets, owner-only). |
@@ -78,6 +80,12 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
   for every operation, or git reports a successful push as failed.
 - **Background processes are stopped only by pid from `processes.ts`'s own tracking**, after
   checking the start time again (pids are reused). Never kill by name or by a pid from a request.
+- **Terminals are as powerful as the agent**: any paired device can open one. They use the same
+  Host, Origin and device checks as `/ws` (one upgrade handler), only in the session's folder,
+  closed with the session's key only, at most 12, idle ones killed after 12 hours and all of them
+  on shutdown. Input is capped per message; the scrollback is capped at 256 kB.
+- **Worktree changes only while the session is idle**, like branch switches. Removing unmerged
+  work or uncommitted changes needs an explicit second confirmation (`force`).
 - **Sheets render through a portal** (`Sheet` in `ui.tsx`): the composer and header use
   `backdrop-filter`, which would clip a fixed overlay inside them.
 - **Docs and screenshots carry no personal data.** Use `npm run demo` for screenshots; no real

@@ -8,7 +8,7 @@ import { folder } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import { toast, useStore } from "../lib/store.ts";
 import { ChangesSheet } from "./Activity.tsx";
-import { Branch, Check, Copy, Diff, External, Folder, Plus, Repo, Search, Upload } from "./Icons.tsx";
+import { Branch, Check, Copy, Diff, External, Folder, Layers, Plus, Repo, Search, Upload } from "./Icons.tsx";
 import { Button, Row, Section, Segmented, Sheet } from "./ui.tsx";
 
 export type Choice = SessionTarget & { label: string; cloned?: boolean };
@@ -206,6 +206,30 @@ export function toTarget(c: Choice): SessionTarget {
 	return { kind: "folder", path: c.path.trim() };
 }
 
+/** "Isolated worktree" for a new session: its own branch and folder, so parallel work on one
+ *  repository does not collide. Off by default. */
+export function WorktreeOption({ value, onChange, disabled }: { value: { on: boolean; name: string }; onChange: (v: { on: boolean; name: string }) => void; disabled?: boolean }) {
+	return (
+		<div className="flex flex-col gap-2 rounded-xl bg-sunken px-3 py-2.5">
+			<label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-[15px]">
+				<input type="checkbox" checked={value.on} disabled={disabled} onChange={(e) => onChange({ ...value, on: e.target.checked })} className="h-5 w-5 accent-[var(--brand)]" />
+				Isolated worktree
+			</label>
+			{value.on && (
+				<>
+					<label htmlFor="worktree-name" className="sr-only">
+						Worktree name
+					</label>
+					<input id="worktree-name" value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} placeholder="Name (optional), e.g. fix-login" spellCheck={false} maxLength={60} className={`${field} font-mono`} />
+				</>
+			)}
+			<p className="text-[13px] text-muted">{value.on ? "A new branch pi/<name> in its own folder. Merge it back or remove it from the bar under the chat." : "Work on the branch that is checked out."}</p>
+		</div>
+	);
+}
+
+export const withWorktree = (t: SessionTarget, w: { on: boolean; name: string }): SessionTarget => (w.on ? { ...t, worktree: { name: w.name.trim() || undefined } } : t);
+
 // ---------------------------------------------------------------- repo bar
 
 const chip = "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[13px] text-muted";
@@ -213,7 +237,7 @@ const chip = "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full p
 /** Under the composer: repository, branch, sync state and publishing. */
 export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: string; deck: boolean; busy: boolean; empty: boolean; model?: string }) {
 	const [repo, setRepo] = useState<RepoInfo | null>(null);
-	const [sheet, setSheet] = useState<"repo" | "branch" | "publish" | "changes" | null>(null);
+	const [sheet, setSheet] = useState<"repo" | "branch" | "publish" | "changes" | "worktree" | null>(null);
 	const linked = connectedForges(useForges());
 
 	const refresh = () =>
@@ -229,7 +253,7 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 	const sync = [repo.ahead ? `↑${repo.ahead}` : "", repo.behind ? `↓${repo.behind}` : ""].filter(Boolean).join(" ");
 	return (
 		<>
-			<div className="scroll-quiet -mx-1 mt-1.5 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden whitespace-nowrap">
+			<div className="-mx-1 mt-1.5 flex flex-wrap items-center gap-x-0.5 whitespace-nowrap">
 				{canChange ? (
 					<button type="button" onClick={() => setSheet("repo")} className={`${chip} hover:bg-sunken hover:text-fg`} title={`${repo.root}. Change before the first message.`}>
 						<Repo size={16} />
@@ -254,6 +278,12 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 						{sync && <span className="tabular-nums text-faint">{sync}</span>}
 					</button>
 				)}
+				{repo.worktree && (
+					<button type="button" disabled={!deck} onClick={() => setSheet("worktree")} className={`${chip} text-brand ${deck ? "hover:bg-brand-soft" : ""}`} title={`Worktree of ${repo.worktree.repo}, from ${repo.worktree.base}`}>
+						<Layers size={15} />
+						<span className="truncate">worktree · {repo.worktree.base}</span>
+					</button>
+				)}
 				{!!repo.changes && (
 					<button type="button" onClick={() => setSheet("changes")} className={`${chip} hover:bg-sunken hover:text-fg`} title="Show what changed">
 						<Diff size={15} />
@@ -276,14 +306,104 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 			</div>
 			{sheet === "repo" && <ChangeRepo sessionKey={sessionKey} model={model} onClose={() => setSheet(null)} />}
 			{sheet === "changes" && <ChangesSheet sessionKey={sessionKey} onClose={() => setSheet(null)} />}
+			{sheet === "worktree" && repo.worktree && <WorktreeSheet sessionKey={sessionKey} repo={repo} busy={busy} onClose={() => setSheet(null)} onDone={(r) => (r ? setRepo(r) : refresh())} />}
 			{sheet === "branch" && repo.git && <BranchSheet sessionKey={sessionKey} onClose={() => setSheet(null)} onDone={setRepo} />}
 			{sheet === "publish" && <PublishSheet sessionKey={sessionKey} defaultName={repo.name} onClose={() => setSheet(null)} onDone={setRepo} />}
 		</>
 	);
 }
 
+function WorktreeSheet({ sessionKey, repo, busy, onClose, onDone }: { sessionKey: string; repo: RepoInfo; busy: boolean; onClose: () => void; onDone: (r?: RepoInfo) => void }) {
+	const w = repo.worktree!;
+	const [working, setWorking] = useState(false);
+	const [error, setError] = useState<string>();
+	const [confirmRemove, setConfirmRemove] = useState<string>();
+
+	async function run(fn: () => Promise<void>) {
+		setWorking(true);
+		setError(undefined);
+		try {
+			await fn();
+		} catch (e) {
+			setError((e as Error).message);
+		}
+		setWorking(false);
+	}
+
+	return (
+		<Sheet title="Worktree" onClose={onClose}>
+			<div className="flex flex-col gap-4">
+				<dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[14px]">
+					<dt className="text-muted">Branch</dt>
+					<dd className="truncate font-mono">{w.branch}</dd>
+					<dt className="text-muted">Merges into</dt>
+					<dd className="truncate font-mono">{w.base}</dd>
+					<dt className="text-muted">Repository</dt>
+					<dd className="truncate" title={w.repo}>
+						{w.repo}
+					</dd>
+					<dt className="text-muted">This folder</dt>
+					<dd className="truncate" title={repo.root}>
+						{repo.root}
+					</dd>
+				</dl>
+				{busy && <p className="text-[14px] text-muted">Wait until the agent finishes to merge or remove.</p>}
+				{error && <p role="alert" className="text-bad">{error}</p>}
+				<Button
+					kind="primary"
+					disabled={busy || working}
+					onClick={() =>
+						void run(async () => {
+							const r = await api.post<{ message: string; repo: RepoInfo }>(`/api/sessions/${sessionKey}/worktree/merge`);
+							toast(r.message);
+							onDone(r.repo);
+						})
+					}
+				>
+					Merge into {w.base}
+				</Button>
+				<p className="-mt-2 text-[13px] text-muted">Commit first. The merge runs in the main repository, which has to be on {w.base}.</p>
+				{confirmRemove ? (
+					<div className="flex flex-col gap-2 rounded-xl border border-bad/40 p-3">
+						<p className="text-[14px]">{confirmRemove}</p>
+						<div className="flex gap-2">
+							<Button kind="danger" disabled={working} onClick={() => void run(async () => (await api.post(`/api/sessions/${sessionKey}/worktree/remove`, { force: true }), onDone(), onClose()))} className="flex-1">
+								Remove and lose it
+							</Button>
+							<Button onClick={() => setConfirmRemove(undefined)} className="flex-1">
+								Keep
+							</Button>
+						</div>
+					</div>
+				) : (
+					<Button
+						kind="danger"
+						disabled={busy || working}
+						onClick={() =>
+							void run(async () => {
+								try {
+									await api.post(`/api/sessions/${sessionKey}/worktree/remove`, { force: false });
+									toast(`Removed the worktree and ${w.branch}.`);
+									onDone();
+									onClose();
+								} catch (e) {
+									// Unmerged commits or uncommitted changes: say what would be lost, then ask.
+									setConfirmRemove((e as Error).message);
+								}
+							})
+						}
+					>
+						Remove worktree
+					</Button>
+				)}
+			</div>
+		</Sheet>
+	);
+}
+
 function ChangeRepo({ sessionKey, model, onClose }: { sessionKey: string; model?: string; onClose: () => void }) {
 	const [choice, setChoice] = useState<Choice>();
+	const [worktree, setWorktree] = useState({ on: false, name: "" });
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
 	return (
@@ -296,7 +416,7 @@ function ChangeRepo({ sessionKey, model, onClose }: { sessionKey: string; model?
 					setBusy(true);
 					setError(undefined);
 					try {
-						await createSession(toTarget(choice), model, sessionKey);
+						await createSession(withWorktree(toTarget(choice), worktree), model, sessionKey);
 						onClose();
 					} catch (err) {
 						setError((err as Error).message);
@@ -305,6 +425,7 @@ function ChangeRepo({ sessionKey, model, onClose }: { sessionKey: string; model?
 				}}
 			>
 				<RepoPicker value={choice} onChange={setChoice} />
+				<WorktreeOption value={worktree} onChange={setWorktree} disabled={choice?.kind === "new"} />
 				{error && <p role="alert" className="text-bad">{error}</p>}
 				<Button kind="primary" type="submit" disabled={busy || !choiceReady(choice)}>
 					{busy ? startLabel(choice, true) : "Use this"}

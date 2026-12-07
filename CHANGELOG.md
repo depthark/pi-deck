@@ -1,6 +1,21 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.1
+
+- Terminal: real shells (a PTY) in the session's folder, in tabs, from the header's terminal
+  button. Full screen on phones with a row of keys a touch keyboard lacks (Ctrl, Esc, Tab, arrows,
+  Paste); a panel under the chat on wide screens. A phone that locks and comes back sees what ran
+  meanwhile. Git Bash, PowerShell or Command Prompt on Windows, your login shell elsewhere.
+- Isolated worktrees: tick "Isolated worktree" for a new session and it works on its own branch
+  (`pi/<name>`) in its own folder, so several agents can change one repository at once. The bar
+  under the chat merges it back into the branch it started from, or removes it (asking before
+  unmerged work is lost).
+- Readability: secondary text (times, tokens, durations) now meets 4.5:1 contrast in light and
+  dark; the repo bar wraps on narrow phones instead of cutting off "Create repo"; full session
+  names on hover; Activity has its own icon.
+- Plan for 0.4 in `docs/plan-v0.4.md`.
+
+## 0.3.0
 
 - GitHub (github.com or Enterprise Server) next to GitLab: OAuth App login, repositories in the
   picker, create a repository (your account or an organization) and push, the credential helper

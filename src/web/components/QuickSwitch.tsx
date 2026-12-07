@@ -33,7 +33,7 @@ export function QuickSwitch({ onClose }: { onClose: () => void }) {
 	return (
 		<div className="fixed inset-0 z-40 flex items-start justify-center bg-black/40 px-3 pt-[12dvh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div role="dialog" aria-modal="true" aria-label="Go to session" className="sheet-in w-full max-w-xl overflow-hidden rounded-[20px] bg-surface shadow-[var(--shadow)]">
-				<label className="flex items-center gap-2.5 border-b border-line px-4">
+				<label className="flex items-center gap-2.5 border-b border-line px-4 focus-within:bg-sunken">
 					<Search size={18} className="text-faint" />
 					<span className="sr-only">Session name or folder</span>
 					<input

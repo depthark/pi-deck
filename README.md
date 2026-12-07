@@ -39,6 +39,10 @@ MCP servers and settings work exactly as they do in the terminal.
   running in the background (a dev server, a watcher) under **Activity**, with Stop; a working
   line with the time and the current step.
 - **Changes.** The files changed since the last commit, with diffs, one tap from the chat.
+- **Terminal.** Real shells in the session's folder, in tabs, on the PC and on the phone (with
+  the keys a touch keyboard lacks).
+- **Isolated worktrees.** A session can work on its own branch in its own folder; merge it back
+  or remove it from the bar under the chat.
 - **Every session in one list.** Sessions you start in pi-deck, sessions from `pi` in a terminal,
   and sessions of other programs that use pi (for example a chat bot) shown live as they run.
   Pin, rename and color sessions (the ⋯ button in the list or in the chat header).

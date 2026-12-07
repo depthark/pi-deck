@@ -78,6 +78,8 @@ export interface State {
 	github?: ForgeState;
 	/** Name, pin and color the user gave a session, by session id. */
 	sessionMeta: Record<string, SessionMeta>;
+	/** Worktrees pi-deck created, by folder. */
+	worktrees: Record<string, { repo: string; base: string; branch: string; created: number }>;
 }
 
 export interface SessionMeta {
@@ -208,6 +210,7 @@ export function loadState(): State {
 		gitlab: s.gitlab,
 		github: s.github,
 		sessionMeta: s.sessionMeta ?? {},
+		worktrees: s.worktrees ?? {},
 	};
 	return stateCache;
 }

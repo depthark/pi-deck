@@ -25,6 +25,8 @@ import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
 import { setMeta } from "./meta.ts";
 import { stop as stopProcess } from "./processes.ts";
+import * as terminal from "./terminal.ts";
+import { createWorktree, mergeWorktree, removeWorktree, worktreeOf } from "./worktrees.ts";
 import { addSubscription, notify, pushCount, recent, removeSubscription, setViewing, vapidPublicKey } from "./notify.ts";
 import { piOverview } from "./pi.ts";
 import { getImage } from "./wire.ts";
@@ -159,7 +161,9 @@ export function buildRoutes(config: Config, version: string): void {
 
 	route("POST", "/api/sessions", async ({ req }) => {
 		const b = await json(req);
-		const cwd = await targetFolder(b.target ?? { kind: "folder", path: b.cwd ?? config.workspace });
+		const target = (b.target ?? { kind: "folder", path: b.cwd ?? config.workspace }) as SessionTarget;
+		let cwd = await targetFolder(target);
+		if (target.worktree) cwd = await createWorktree(cwd, target.worktree.name ? str(target.worktree.name, 80, "worktree name") : undefined);
 		const key = await hub.createSession(cwd, b.model ? str(b.model, 300, "model") : undefined);
 		// Changing the folder before the first message replaces the empty session.
 		if (typeof b.replace === "string") hub.discardEmpty(b.replace);
@@ -258,7 +262,39 @@ export function buildRoutes(config: Config, version: string): void {
 	});
 
 	// ----- git, GitLab and GitHub
-	route("GET", "/api/sessions/:key/repo", async ({ params }) => ({ repo: await git.repoInfo(sessionCwd(params[0]!)) }));
+	route("GET", "/api/sessions/:key/repo", async ({ params }) => ({ repo: await repoWithWorktree(sessionCwd(params[0]!)) }));
+
+	route("POST", "/api/sessions/:key/worktree/merge", async ({ params }) => {
+		const dir = idleDeckCwd(params[0]!);
+		return { message: await mergeWorktree(dir), repo: await repoWithWorktree(dir) };
+	});
+
+	route("POST", "/api/sessions/:key/worktree/remove", async ({ req, params }) => {
+		const b = await json(req, 1024);
+		await removeWorktree(idleDeckCwd(params[0]!), b.force === true);
+		return { ok: true };
+	});
+
+	// ----- terminals
+	route("GET", "/api/terminal/shells", () => ({ shells: terminal.shells().map(({ id, label }) => ({ id, label })) }));
+
+	route("GET", "/api/sessions/:key/terminals", ({ params }) => ({ terminals: terminal.list(params[0]!) }));
+
+	route("POST", "/api/sessions/:key/terminals", async ({ req, params }) => {
+		const b = await json(req, 1024);
+		const cwd = sessionCwd(params[0]!);
+		if (!fs.existsSync(cwd)) throw new HttpError(409, `${cwd} does not exist any more.`);
+		try {
+			return { terminal: await terminal.create(params[0]!, cwd, typeof b.shell === "string" ? b.shell : undefined, { cols: Number(b.cols) || 100, rows: Number(b.rows) || 30 }) };
+		} catch (e) {
+			throw new HttpError(409, (e as Error).message);
+		}
+	});
+
+	route("DELETE", "/api/sessions/:key/terminals/:id", ({ params }) => {
+		if (!terminal.kill(params[1]!, params[0]!)) throw new HttpError(404, "No such terminal.");
+		return { ok: true };
+	});
 
 	route("GET", "/api/sessions/:key/branches", async ({ params }) => {
 		const info = await git.repoInfo(sessionCwd(params[0]!));
@@ -277,7 +313,7 @@ export function buildRoutes(config: Config, version: string): void {
 		const info = await git.repoInfo(idleDeckCwd(params[0]!));
 		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
 		await git.switchBranch(info.root, str(b.name, 200, "branch"), b.create === true);
-		return { repo: await git.repoInfo(info.root) };
+		return { repo: await repoWithWorktree(info.root) };
 	});
 
 	route("POST", "/api/sessions/:key/publish", async ({ req, params }) => {
@@ -482,6 +518,12 @@ function idleDeckCwd(key: string): string {
 	return l.cwd;
 }
 
+async function repoWithWorktree(dir: string) {
+	const repo = await git.repoInfo(dir);
+	const w = repo.git ? worktreeOf(repo.root) : undefined;
+	return w ? { ...repo, worktree: { branch: w.branch, base: w.base, repo: w.repo } } : repo;
+}
+
 async function targetFolder(t: SessionTarget): Promise<string> {
 	if (t?.kind === "remote") return git.cloneProject(currentConfig.workspace, git.forgeOf(t.forge), Number(t.id));
 	if (t?.kind === "new") return git.newLocalProject(currentConfig.workspace, str(t.name, 100, "name"));
@@ -619,15 +661,19 @@ export function createServer(config: Config, version: string): http.Server {
 
 function attachWebSocket(server: http.Server, config: Config, version: string): void {
 	const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+	const termWss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
 
 	server.on("upgrade", (req, socket, head) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
-		const device = url.pathname === "/ws" && !checkOrigin(req, config) && sameOrigin(req) ? authenticate(req) : undefined;
-		if (!device) {
-			socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+		// The same checks for the event socket and for terminals: Host, Origin, a paired device.
+		const term = /^\/ws\/term\/([a-f0-9]{16})$/.exec(url.pathname);
+		const device = (url.pathname === "/ws" || term) && !checkOrigin(req, config) && sameOrigin(req) ? authenticate(req) : undefined;
+		if (!device || (term && !terminal.exists(term[1]!))) {
+			socket.write(`HTTP/1.1 ${device ? "404 Not Found" : "401 Unauthorized"}\r\nConnection: close\r\n\r\n`);
 			socket.destroy();
 			return;
 		}
+		if (term) return termWss.handleUpgrade(req, socket, head, (ws) => terminal.attach(term[1]!, ws));
 		wss.handleUpgrade(req, socket, head, (ws) => connection(ws, device, version));
 	});
 

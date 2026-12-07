@@ -9,7 +9,7 @@
 	--sunken: #eeeff2;
 	--fg: #15161a;
 	--muted: #5e6270;
-	--faint: #8b8f9c;
+	--faint: #656974; /* 4.7:1 or more on every surface: timestamps and meta are 12 px */
 	--line: #e2e3e8;
 	--brand: #6a4cf5;
 	--brand-fg: #ffffff;
@@ -46,7 +46,7 @@
 		--sunken: #0b0c0e;
 		--fg: #eceef2;
 		--muted: #a0a4b0;
-		--faint: #70747f;
+		--faint: #8a8e99;
 		--line: #262830;
 		--brand: #8d76ff;
 		--brand-fg: #0f0d1a;
@@ -78,7 +78,7 @@
 	--sunken: #0b0c0e;
 	--fg: #eceef2;
 	--muted: #a0a4b0;
-	--faint: #70747f;
+	--faint: #8a8e99;
 	--line: #262830;
 	--brand: #8d76ff;
 	--brand-fg: #0f0d1a;
@@ -651,5 +651,12 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
 	.rec-dot {
 		animation: none;
+	}
+}
+
+/* The terminal's key row (Esc, Ctrl, arrows) is for touch keyboards; a real keyboard has them. */
+@media (hover: hover) and (pointer: fine) {
+	.term-keys {
+		display: none;
 	}
 }

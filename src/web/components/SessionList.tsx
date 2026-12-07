@@ -5,7 +5,7 @@ import { ago, folder } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import { useStore } from "../lib/store.ts";
 import { Bell, More, Pin, Plus, Search } from "./Icons.tsx";
-import { type Choice, choiceReady, RepoPicker, startLabel, toTarget } from "./Repo.tsx";
+import { type Choice, choiceReady, RepoPicker, startLabel, toTarget, withWorktree, WorktreeOption } from "./Repo.tsx";
 import { colorVar, SessionMenu } from "./SessionMenu.tsx";
 import { Button, Empty, IconButton, Sheet } from "./ui.tsx";
 
@@ -39,7 +39,7 @@ const SessionRow = memo(function SessionRow({ s, active, onMenu, unseen }: { s: 
 				<div className="flex items-baseline gap-2">
 					<StateDot s={s} unseen={unseen && !active} />
 					{s.pinned && <Pin size={13} className="flex-none self-center text-faint" aria-label="Pinned" />}
-					<span className={`min-w-0 flex-1 truncate ${active || unseen ? "font-semibold" : "font-medium"}`}>{s.title}</span>
+					<span title={s.title} className={`min-w-0 flex-1 truncate ${active || unseen ? "font-semibold" : "font-medium"}`}>{s.title}</span>
 					<span className="flex-none text-[12px] text-faint tabular-nums">{ago(s.modified)}</span>
 				</div>
 				<div className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -179,6 +179,7 @@ function NewSession({ onClose }: { onClose: () => void }) {
 	const status = useStore((s) => s.status);
 	const [choice, setChoice] = useState<Choice | undefined>(() => (recent[0] ? { kind: "folder", path: recent[0], label: folder(recent[0]) } : undefined));
 	const [model, setModel] = useState("");
+	const [worktree, setWorktree] = useState({ on: false, name: "" });
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState(false);
 
@@ -197,7 +198,7 @@ function NewSession({ onClose }: { onClose: () => void }) {
 					setError(undefined);
 					if (!choice) return;
 					try {
-						await createSession(toTarget(choice), model || undefined);
+						await createSession(withWorktree(toTarget(choice), worktree), model || undefined);
 						onClose();
 					} catch (err) {
 						setError((err as Error).message);
@@ -210,6 +211,7 @@ function NewSession({ onClose }: { onClose: () => void }) {
 					<RepoPicker value={choice} onChange={setChoice} />
 					<p className="text-[13px] text-muted">pi reads the folder's AGENTS.md and runs its tools there. GitHub and GitLab repositories are cloned into your workspace the first time.</p>
 				</div>
+				<WorktreeOption value={worktree} onChange={setWorktree} disabled={choice?.kind === "new"} />
 				<div className="flex flex-col gap-1.5">
 					<label htmlFor="new-model" className="text-[13px] font-medium text-muted">
 						Model

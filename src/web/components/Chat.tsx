@@ -10,7 +10,8 @@ import { watch } from "../lib/socket.ts";
 import { useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
 import { ActivitySheet, useActivityCount, WorkingLine } from "./Activity.tsx";
-import { Activity, Back, Bell, BellOff, More } from "./Icons.tsx";
+import { Activity, Back, Bell, BellOff, More, TerminalWindow } from "./Icons.tsx";
+import { TerminalPanel } from "./Terminal.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
 import { ApprovalCard, DialogCard, MessageList } from "./Messages.tsx";
@@ -63,6 +64,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 	const [menu, setMenu] = useState(false);
 	const [activity, setActivity] = useState(false);
 	const activeCount = useActivityCount(sessionKey);
+	const [termOpen, setTermOpen] = useState(false);
 
 	// Opening a session, and every change while it is open, counts as seen.
 	useEffect(() => {
@@ -94,7 +96,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					</IconButton>
 					<Mascot mood={mood} size={30} />
 					<div className="ml-2 min-w-0 flex-1">
-						<h1 className="truncate text-[16px] font-semibold leading-tight">{summary?.title ?? "Session"}</h1>
+						<h1 title={summary?.title} className="truncate text-[16px] font-semibold leading-tight">{summary?.title ?? "Session"}</h1>
 						<p className="truncate font-mono text-[12px] text-muted" aria-live="polite">
 							{quips && busy ? quip : [summary?.source, summary?.cwd ? folder(summary.cwd) : "", model?.split("/").pop()].filter(Boolean).join(" · ")}
 						</p>
@@ -128,6 +130,11 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					{summary?.kind === "external" && (
 						<IconButton label={summary.followed ? "Stop notifications for this session" : "Notify me when this session finishes"} onClick={() => void setFollow(sessionKey, !summary.followed)} active={summary.followed}>
 							{summary.followed ? <Bell /> : <BellOff />}
+						</IconButton>
+					)}
+					{summary?.cwd && (
+						<IconButton label={termOpen ? "Hide the terminal" : "Terminal"} onClick={() => setTermOpen(!termOpen)} active={termOpen}>
+							<TerminalWindow />
 						</IconButton>
 					)}
 					{summary && (
@@ -176,6 +183,8 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					}
 				/>
 			)}
+
+			{termOpen && <TerminalPanel sessionKey={sessionKey} onClose={() => setTermOpen(false)} />}
 
 			{summary?.writable ? (
 				<Composer
