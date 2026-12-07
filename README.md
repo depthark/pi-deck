@@ -2,7 +2,8 @@
 
 A web control deck for the [pi coding agent](https://github.com/earendil-works/pi). Run your agent
 from a browser on your PC or from your phone: full messages, live tool calls, approvals, push
-notifications and the state of your machine, in one app that installs to your Home Screen.
+notifications and the state of your machine, in one app that installs to your Home Screen. Or
+install the [desktop app](#desktop-app) for Windows, macOS or Linux.
 
 **[Website](https://depthark.github.io/pi-deck/)** ·
 [Set it up](#set-it-up-with-your-agent) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
@@ -54,6 +55,8 @@ below; the skill is the same steps in order.
 pi-deck runs on the same computer as pi and uses pi's own SDK, so your models, skills, extensions,
 MCP servers and settings work exactly as they do in the terminal.
 
+- **Desktop app.** Tray with the agents' state, a global shortcut for a quick prompt, native
+  notifications with Allow / Deny and reply. Server included, no Node needed.
 - **Chat with full output.** Streaming answers, Markdown and code, reasoning on demand, images in
   and out, stop and steer. Tool calls read as steps ("Edited src/app.ts +4 −1", "Ran npm test")
   that open for a diff, a terminal view or the output. Screenshots and pictures the agent saves

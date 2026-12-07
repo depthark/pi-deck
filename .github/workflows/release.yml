@@ -20,6 +20,8 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    # A stuck runner (npm ci has hung for hours) fails fast instead of holding the queue.
+    timeout-minutes: 40
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
