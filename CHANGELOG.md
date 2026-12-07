@@ -33,6 +33,8 @@
   `docs/competitive-analysis.md`.
 - Fixed: Markdown lists had no bullets or numbers.
 - Fixed: sheets opened from the composer were clipped on wide screens.
+- Fixed: push notifications never reached iPhones. Apple rejects a VAPID subject with a made-up
+  domain (403 BadJwtToken); the subject is now the project's URL.
 - Fixed: a sideways scrollbar while scrolling back through a long chat.
 - Fixed: a push that went through was reported as failed when git for Windows exited 1.
 

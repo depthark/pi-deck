@@ -23,8 +23,10 @@ export function initNotifications(): void {
 		st.vapid = webpush.generateVAPIDKeys();
 		saveState(true);
 	}
-	// The subject only identifies the sender to push services; no mail is sent to it.
-	webpush.setVapidDetails("mailto:pi-deck@localhost.invalid", st.vapid.publicKey, st.vapid.privateKey);
+	// The subject only identifies the sender to push services. It must be a real https URL or
+	// mailto address: Apple answers 403 BadJwtToken to made-up domains (it used to be
+	// mailto:…@localhost.invalid, and every push to an iPhone failed).
+	webpush.setVapidDetails("https://github.com/depthark/pi-deck", st.vapid.publicKey, st.vapid.privateKey);
 }
 
 export const vapidPublicKey = () => loadState().vapid?.publicKey ?? "";
@@ -56,7 +58,7 @@ export function setViewing(from: string | null, to: string | null): void {
 	if (to) viewers.set(to, (viewers.get(to) ?? 0) + 1);
 }
 
-export async function notify(config: Config, kind: NotificationKind, title: string, body: string, sessionKey?: string): Promise<DeckNotification | null> {
+export async function notify(config: Config, kind: NotificationKind, title: string, body: string, sessionKey?: string, approvalId?: string): Promise<DeckNotification | null> {
 	if (!settings(config).notify[kind]) return null;
 	if (sessionKey && viewers.has(sessionKey)) return null;
 	const n: DeckNotification = {
@@ -65,6 +67,7 @@ export async function notify(config: Config, kind: NotificationKind, title: stri
 		title: title.slice(0, 120),
 		body: body.replace(/\s+/g, " ").trim().slice(0, 400),
 		sessionKey,
+		approvalId,
 		ts: Date.now(),
 	};
 	history.push(n);
@@ -86,7 +89,7 @@ async function sendPush(n: DeckNotification): Promise<void> {
 			} catch (e: any) {
 				// 404/410: the browser dropped the subscription; anything else is transient.
 				if (e?.statusCode === 404 || e?.statusCode === 410) gone.push(s.endpoint);
-				else console.error(`[push] ${new URL(s.endpoint).host}: ${e?.statusCode ?? ""} ${e?.message ?? e}`);
+				else console.error(`[push] ${new URL(s.endpoint).host}: ${e?.statusCode ?? ""} ${e?.message ?? e} ${String(e?.body ?? "").slice(0, 200)}`);
 			}
 		}),
 	);
