@@ -565,7 +565,7 @@ function askApproval(l: Live, tool: string, args: unknown, signal?: AbortSignal)
 		emit({ t: "approval", approval });
 		setStatus(l, "waiting");
 		const preview = tool === "bash" ? String((args as any)?.command ?? "") : String((args as any)?.path ?? (args as any)?.file_path ?? "");
-		void notify(config, "waiting", `Approve ${tool}?`, `${summary(l).title}: ${preview}`, l.key);
+		void notify(config, "waiting", `Approve ${tool}?`, `${summary(l).title}: ${preview}`, l.key, approval.id);
 	});
 }
 

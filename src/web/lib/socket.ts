@@ -2,6 +2,7 @@
 // and the list, because events sent while offline are gone.
 import type { ClientEvent, ServerEvent } from "../../shared/protocol.ts";
 import { loadSession, loadSessions } from "./actions.ts";
+import { desktopNotify } from "./desktop.ts";
 import { play } from "./sound.ts";
 import { appendDelta, getState, setState, subscribe, updateView, upsertItem } from "./store.ts";
 
@@ -122,7 +123,8 @@ function handle(e: ServerEvent): void {
 			const s = getState();
 			const viewing = document.visibilityState === "visible";
 			setState({ notifications: [e.notification, ...s.notifications].slice(0, 100), unread: s.route.name === "inbox" && viewing ? 0 : s.unread + 1 });
-			if (viewing) play(e.notification.kind);
+			// In the desktop app a window in the background shows a native notification instead.
+			if (!desktopNotify(e.notification) && viewing && s.route.name !== "quick") play(e.notification.kind);
 			break;
 		}
 		case "integrations":

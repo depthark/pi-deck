@@ -7,6 +7,7 @@ import { Chats, Gear, Inbox as InboxIcon, Pulse } from "./Icons.tsx";
 import { Pair } from "./Pair.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { Mascot } from "./Mascot.tsx";
+import { QuickPrompt } from "./QuickPrompt.tsx";
 import { QuickSwitch } from "./QuickSwitch.tsx";
 
 // Screens away from the chat load on first use: the first paint needs only the list and the chat.
@@ -116,6 +117,8 @@ export function App() {
 
 	if (auth === "checking") return <div className="flex h-full items-center justify-center"><Mascot mood="thinking" size={56} /></div>;
 	if (auth === "unpaired") return <Pair />;
+
+	if (route.name === "quick") return <QuickPrompt />;
 
 	const inChat = route.name === "session";
 	return (

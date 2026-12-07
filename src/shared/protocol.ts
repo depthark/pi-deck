@@ -126,6 +126,8 @@ export interface DeckNotification {
 	title: string;
 	body: string;
 	sessionKey?: string;
+	/** For "Approve …?": answer it from the notification (desktop app). */
+	approvalId?: string;
 	ts: number;
 }
 

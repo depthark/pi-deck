@@ -8,6 +8,7 @@ export function parse(pathname: string): Route {
 	if (pathname === "/status") return { name: "status" };
 	if (pathname === "/inbox") return { name: "inbox" };
 	if (pathname === "/settings") return { name: "settings" };
+	if (pathname === "/quick") return { name: "quick" };
 	return { name: "list" };
 }
 

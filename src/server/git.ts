@@ -260,10 +260,12 @@ export async function newLocalProject(workspace: string, raw: string): Promise<s
 
 const helperKey = (f: Forge) => `credential.${f.client.gitOrigin()}.helper`;
 
-/** `!"node" "cli.js" git-credential`; git runs it through sh, so forward slashes and quotes. */
+/** `!"node" "cli.js" git-credential`; git runs it through sh, so forward slashes and quotes.
+ *  In the desktop app the executable is Electron, which runs as plain Node with ELECTRON_RUN_AS_NODE. */
 export function helperCommand(): string {
 	const q = (p: string) => `"${p.replace(/\\/g, "/")}"`;
-	return `!${q(process.execPath)} ${q(CLI)} git-credential`;
+	const env = process.versions.electron ? "ELECTRON_RUN_AS_NODE=1 " : "";
+	return `!${env}${q(process.execPath)} ${q(CLI)} git-credential`;
 }
 
 /** The empty entry clears helpers from system and global config for this host (Git Credential

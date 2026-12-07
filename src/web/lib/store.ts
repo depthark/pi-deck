@@ -27,7 +27,7 @@ export interface SessionView {
 	error?: string;
 }
 
-export type Route = { name: "list" } | { name: "session"; key: string } | { name: "status" } | { name: "inbox" } | { name: "settings" };
+export type Route = { name: "list" } | { name: "session"; key: string } | { name: "status" } | { name: "inbox" } | { name: "settings" } | { name: "quick" };
 
 export interface AppState {
 	auth: "checking" | "paired" | "unpaired";
