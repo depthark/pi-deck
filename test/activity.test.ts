@@ -49,7 +49,8 @@ test("a program a finished tool call left running is listed and can be stopped",
 		for (const p of await processes.processTable()) if (p.command.includes(marker)) process.kill(p.pid);
 	});
 	let list: ReturnType<typeof processes.list> = [];
-	for (let i = 0; i < 40 && !list.length; i++) {
+	// The process table is slow on CI machines (PowerShell on Windows): up to 30 s.
+	for (let i = 0; i < 120 && !list.length; i++) {
 		await new Promise((r) => setTimeout(r, 250));
 		list = processes.list(key);
 	}

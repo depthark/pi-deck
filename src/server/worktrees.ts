@@ -17,7 +17,17 @@ export interface WorktreeMeta {
 	created: number;
 }
 
-const key = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+/** One spelling per folder: real path (8.3 short names on Windows, /var → /private/var on macOS),
+ *  case-insensitive on Windows. git reports long real paths; temp folders often are not. */
+function key(p: string): string {
+	let r = path.resolve(p);
+	try {
+		r = fs.realpathSync.native(r);
+	} catch {
+		/* gone: compare as given */
+	}
+	return process.platform === "win32" ? r.toLowerCase() : r;
+}
 
 export function worktreeOf(dir: string): WorktreeMeta | undefined {
 	const all = loadState().worktrees;
@@ -54,9 +64,10 @@ export async function createWorktree(dir: string, rawName?: string): Promise<str
 	fs.mkdirSync(WORKTREES, { recursive: true });
 	const base = info.branch ?? (await git(["rev-parse", "HEAD"], info.root)).trim();
 	await git(["worktree", "add", "-b", branch, "--", target, "HEAD"], info.root, 120_000);
-	loadState().worktrees[target] = { repo, base, branch, created: Date.now() };
+	const real = fs.realpathSync.native(target);
+	loadState().worktrees[real] = { repo: fs.realpathSync.native(repo), base, branch, created: Date.now() };
 	saveState(true);
-	return target;
+	return real;
 }
 
 /** Merges the worktree's branch into its base in the main repository (a merge commit). */

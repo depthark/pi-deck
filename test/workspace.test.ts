@@ -30,10 +30,11 @@ function repo(): string {
 test("a worktree gets its own branch and folder, and merges back into its base", async () => {
 	const main = repo();
 	const dir = await wt.createWorktree(main, "Fix Login");
-	assert.ok(dir.startsWith(wt.WORKTREES));
+	assert.ok(dir.startsWith(fs.realpathSync.native(path.dirname(wt.WORKTREES))));
 	assert.equal(sh(dir, "branch", "--show-current"), "pi/fix-login");
 	assert.deepEqual(wt.worktreeOf(dir), { ...wt.worktreeOf(dir)!, base: "main", branch: "pi/fix-login" });
-	assert.equal(path.resolve(wt.worktreeOf(path.join(dir, "sub"))!.repo), path.resolve(main), "folders inside the worktree belong to it");
+	assert.equal(wt.worktreeOf(path.join(dir, "sub"))!.repo, fs.realpathSync.native(main), "folders inside the worktree belong to it");
+	assert.ok(wt.worktreeOf(fs.realpathSync.native(dir)), "found by its real path too");
 
 	const again = await wt.createWorktree(main, "Fix Login");
 	assert.equal(sh(again, "branch", "--show-current"), "pi/fix-login-2", "names do not collide");

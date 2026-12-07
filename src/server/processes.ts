@@ -212,9 +212,11 @@ async function sampleNow(): Promise<void> {
 function ownerOf(p: Proc, orphan = false): { sessionKey: string; toolId: string } | undefined {
 	let best: { sessionKey: string; toolId: string; started: number } | undefined;
 	for (const [toolId, r] of running) {
-		// Children may be stamped a little early (start times are coarse on POSIX); orphans have no
-		// parent link to vouch for them, so they must have started after the call.
-		if (r.started - (orphan ? 100 : 1000) > p.started || (best && r.started <= best.started)) continue;
+		// Children may be stamped a little early; orphans have no parent link to vouch for them, so
+		// on Windows (exact start times) they must have started after the call.
+		// POSIX start times come from `ps` elapsed seconds, so they can read up to a second early.
+		const slack = orphan && process.platform === "win32" ? 100 : 1500;
+		if (r.started - slack > p.started || (best && r.started <= best.started)) continue;
 		if (orphan && !names(r.command, p.command)) continue;
 		best = { sessionKey: r.sessionKey, toolId, started: r.started };
 	}
