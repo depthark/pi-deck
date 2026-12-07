@@ -49,7 +49,7 @@ function Viewer({ sessionKey, path, onBack, onMention }: { sessionKey: string; p
 	return (
 		<div className="flex min-h-0 flex-col gap-3">
 			<div className="flex flex-wrap items-center gap-2">
-				<button type="button" onClick={onBack} aria-label="Back to the folder" className="flex h-10 w-10 flex-none items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-fg">
+				<button type="button" onClick={onBack} aria-label="Back to the folder" className="flex h-9 w-9 flex-none items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-fg">
 					<Back size={20} />
 				</button>
 				<span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={path}>
@@ -57,16 +57,16 @@ function Viewer({ sessionKey, path, onBack, onMention }: { sessionKey: string; p
 				</span>
 				<span className="text-[12px] text-faint tabular-nums">{size(file?.size)}</span>
 			</div>
-			<div className="flex flex-wrap gap-2">
-				<Button onClick={() => onMention(`@${path}`)}>Mention in chat</Button>
-				{file?.kind === "text" && editing === null && <Button onClick={() => setEditing(file.text)}>Edit</Button>}
-				{file?.kind === "text" && ext === "md" && editing === null && <Button onClick={() => setPreview(!preview)}>{preview ? "Source" : "Preview"}</Button>}
+			<div className="flex flex-wrap gap-1.5">
+				<Button small onClick={() => onMention(`@${path}`)}>Mention in chat</Button>
+				{file?.kind === "text" && editing === null && <Button small onClick={() => setEditing(file.text)}>Edit</Button>}
+				{file?.kind === "text" && ext === "md" && editing === null && <Button small onClick={() => setPreview(!preview)}>{preview ? "Source" : "Preview"}</Button>}
 				{editing !== null && (
 					<>
-						<Button kind="primary" disabled={saving} onClick={() => void save()}>
+						<Button small kind="primary" disabled={saving} onClick={() => void save()}>
 							{saving ? "Saving…" : "Save"}
 						</Button>
-						<Button onClick={() => (setEditing(null), setError(undefined))}>Cancel</Button>
+						<Button small onClick={() => (setEditing(null), setError(undefined))}>Cancel</Button>
 					</>
 				)}
 			</div>
@@ -142,14 +142,14 @@ export function FilesSheet({ sessionKey, onClose }: { sessionKey: string; onClos
 		onClose();
 	};
 	const crumbs = dir ? dir.split("/") : [];
-	const row = "flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-left hover:bg-sunken";
+	const row = "flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-sunken";
 
 	return (
 		<Sheet title="Files" onClose={onClose} wide>
 			{open ? (
 				<Viewer sessionKey={sessionKey} path={open} onBack={() => setOpen(undefined)} onMention={mention} />
 			) : (
-				<div className="flex flex-col gap-3">
+				<div className="flex flex-col gap-2">
 					<label className="flex items-center gap-2 rounded-xl bg-sunken px-3 focus-within:ring-2 focus-within:ring-brand">
 						<Search size={17} className="text-faint" />
 						<span className="sr-only">Find a file</span>

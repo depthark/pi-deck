@@ -91,7 +91,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 
 	return (
 		<div className="flex h-full min-w-0 flex-col">
-			<header className="safe-top flex-none border-b border-line bg-bg/95 backdrop-blur">
+			<header className="safe-top flex-none border-b border-line bg-bg">
 				<div className="flex min-h-14 items-center gap-1 px-1.5 md:px-4">
 					<IconButton label="Back to sessions" onClick={back} className="md:hidden">
 						<Back size={22} />
@@ -172,8 +172,8 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					actions={
 						summary.cwd
 							? [
-									{ label: "Files", icon: <Folder size={18} />, onClick: () => (setMenu(false), setFilesOpen(true)) },
-									{ label: termOpen ? "Hide the terminal" : "Terminal", icon: <TerminalWindow size={18} />, onClick: () => (setMenu(false), setTermOpen(!termOpen)) },
+									{ label: "Files", icon: <Folder size={16} />, onClick: () => (setMenu(false), setFilesOpen(true)) },
+									{ label: termOpen ? "Hide the terminal" : "Terminal", icon: <TerminalWindow size={16} />, onClick: () => (setMenu(false), setTermOpen(!termOpen)) },
 								]
 							: []
 					}

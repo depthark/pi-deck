@@ -193,7 +193,7 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 
 	const canSend = (text.trim() || images.length) && !sending;
 	return (
-		<div className="safe-bottom flex-none border-t border-line bg-bg/95 backdrop-blur">
+		<div className="safe-bottom flex-none border-t border-line bg-bg">
 			<div className="mx-auto w-full max-w-3xl px-3 pt-2 pb-2 md:px-6">
 				{files.length > 0 && (
 					<ul role="listbox" aria-label="Files" className="mb-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow)]">

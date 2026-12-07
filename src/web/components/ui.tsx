@@ -18,7 +18,7 @@ export function IconButton({ label, onClick, children, active, disabled, classNa
 	);
 }
 
-export function Button({ children, onClick, kind = "secondary", disabled, type = "button", className = "" }: { children: ReactNode; onClick?: () => void; kind?: "primary" | "secondary" | "danger" | "plain"; disabled?: boolean; type?: "button" | "submit"; className?: string }) {
+export function Button({ children, onClick, kind = "secondary", disabled, type = "button", small, className = "" }: { children: ReactNode; onClick?: () => void; kind?: "primary" | "secondary" | "danger" | "plain"; disabled?: boolean; type?: "button" | "submit"; small?: boolean; className?: string }) {
 	const look =
 		kind === "primary"
 			? "bg-brand text-brand-fg hover:opacity-90"
@@ -28,7 +28,7 @@ export function Button({ children, onClick, kind = "secondary", disabled, type =
 					? "text-brand hover:bg-brand-soft"
 					: "bg-sunken text-fg hover:bg-line";
 	return (
-		<button type={type} onClick={onClick} disabled={disabled} className={`inline-flex items-center justify-center gap-2 min-h-11 md:min-h-9 px-4 rounded-full font-medium text-[15px] transition ${look} ${className}`}>
+		<button type={type} onClick={onClick} disabled={disabled} className={`inline-flex items-center justify-center rounded-full font-medium transition ${small ? "min-h-9 gap-1.5 px-3 text-[14px] md:min-h-8" : "min-h-11 gap-2 px-4 text-[15px] md:min-h-9"} ${look} ${className}`}>
 			{children}
 		</button>
 	);
@@ -63,8 +63,8 @@ export function Sheet({ title, onClose, children, wide }: { title: string; onClo
 			prev?.focus();
 		};
 	}, [onClose]);
-	// Through a portal: a parent with backdrop-filter (the blurred composer and header) would
-	// otherwise become the containing block of this fixed overlay and clip it.
+	// Through a portal: a transformed or filtered ancestor would otherwise become the containing
+	// block of this fixed overlay and clip it.
 	return createPortal(
 		<div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`sheet-in w-full ${wide ? "md:max-w-2xl" : "md:max-w-md"} max-h-[88dvh] overflow-y-auto rounded-t-[20px] md:rounded-[20px] bg-surface shadow-[var(--shadow)] safe-bottom`}>

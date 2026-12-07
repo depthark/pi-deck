@@ -152,6 +152,11 @@ body {
 		outline-offset: 2px;
 		border-radius: 6px;
 	}
+	/* Inside anything that clips (scrolling lists, sheets, code), an outer ring would be cut off at
+	   the edge: draw it inside the element instead. */
+	:is(.overflow-auto, .overflow-hidden, .overflow-y-auto, .overflow-x-auto, .overflow-x-hidden, .overflow-clip) :focus-visible {
+		outline-offset: -2px;
+	}
 }
 button {
 	cursor: pointer;

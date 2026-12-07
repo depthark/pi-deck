@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Header, composer and tab bar are solid: iOS rendered their blurred backgrounds soft, and they
+  never overlap the content anyway.
+- Focus rings inside scrolling lists, sheets and code are drawn inside the element, so the edge of
+  the list no longer cuts them off.
+- Compact buttons in the file viewer and the session menu (`Button small`).
+
 ## 0.3.3
 
 - `@` in the composer suggests the project's files (git's view: tracked and untracked, not

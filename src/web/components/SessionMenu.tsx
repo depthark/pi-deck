@@ -29,11 +29,11 @@ export function SessionMenu({ s, onClose, actions = [] }: { s: SessionSummary; o
 
 	return (
 		<Sheet title="Session" onClose={onClose}>
-			<div className="flex flex-col gap-5">
+			<div className="flex flex-col gap-4">
 				{actions.length > 0 && (
-					<div className="flex gap-2 sm:hidden">
+					<div className="-mb-2 flex gap-2 sm:hidden">
 						{actions.map((a) => (
-							<Button key={a.label} onClick={a.onClick} className="flex-1">
+							<Button key={a.label} small onClick={a.onClick} className="flex-1">
 								{a.icon}
 								{a.label}
 							</Button>
@@ -59,19 +59,19 @@ export function SessionMenu({ s, onClose, actions = [] }: { s: SessionSummary; o
 					<p className="text-[13px] text-muted">Leave it empty to name the session after its first message again.</p>
 				</form>
 
-				<Button onClick={() => void save({ pinned: !s.pinned })} disabled={busy} className="justify-start">
-					<Pin size={18} />
+				<Button small onClick={() => void save({ pinned: !s.pinned })} disabled={busy} className="self-start">
+					<Pin size={16} />
 					{s.pinned ? "Unpin" : "Pin to the top"}
 				</Button>
 
 				<fieldset className="flex flex-col gap-2">
-					<legend className="mb-2 text-[13px] font-medium text-muted">Color</legend>
-					<div className="flex flex-wrap items-center gap-2">
+					<legend className="mb-1.5 text-[13px] font-medium text-muted">Color</legend>
+					<div className="flex flex-wrap items-center gap-1.5">
 						<button
 							type="button"
 							aria-pressed={!s.color}
 							onClick={() => void save({ color: null })}
-							className={`inline-flex min-h-10 items-center rounded-full border px-3 text-[14px] ${!s.color ? "border-brand text-fg" : "border-line text-muted hover:text-fg"}`}
+							className={`inline-flex min-h-9 items-center rounded-full border px-3 text-[14px] ${!s.color ? "border-brand text-fg" : "border-line text-muted hover:text-fg"}`}
 						>
 							None
 						</button>
@@ -83,10 +83,10 @@ export function SessionMenu({ s, onClose, actions = [] }: { s: SessionSummary; o
 								aria-label={COLOR_NAME[c]}
 								title={COLOR_NAME[c]}
 								onClick={() => void save({ color: c })}
-								className={`flex h-10 w-10 items-center justify-center rounded-full ring-offset-2 ring-offset-surface ${s.color === c ? "ring-2 ring-fg" : ""}`}
+								className={`flex h-9 w-9 items-center justify-center rounded-full ring-offset-2 ring-offset-surface ${s.color === c ? "ring-2 ring-fg" : ""}`}
 								style={{ background: colorVar(c) }}
 							>
-								{s.color === c && <Check size={18} className="text-white" />}
+								{s.color === c && <Check size={16} className="text-white" />}
 							</button>
 						))}
 					</div>

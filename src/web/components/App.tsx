@@ -25,7 +25,7 @@ const TABS: { route: Route; label: string; icon: (p: { size?: number }) => React
 function TabBar({ current }: { current: Route["name"] }) {
 	const unread = useStore((s) => s.unread);
 	return (
-		<nav aria-label="Main" className="safe-bottom flex-none border-t border-line bg-bg/95 backdrop-blur md:hidden">
+		<nav aria-label="Main" className="safe-bottom flex-none border-t border-line bg-bg md:hidden">
 			<ul className="flex">
 				{TABS.map((t) => {
 					const on = current === t.route.name;
