@@ -26,6 +26,7 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
 | `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
 | `src/server/processes.ts` | Programs a finished tool call left running: process-table sampling while tools run, orphans named by the command, Stop (tracked pids only). |
+| `src/server/files.ts` | The session folder's files: project index for `@`, listings, read (text, image, binary), save with an mtime check; `inside()` keeps every path in the folder. |
 | `src/server/review.ts` | Review: staged and unstaged hunks, per-hunk and per-file actions (`git apply` on patches rebuilt from git's diff), commit, push, pull / merge requests through `forge.ts`. |
 | `src/server/terminal.ts` | PTY terminals per session (`@lydell/node-pty`, loaded on first use), scrollback, the `/ws/term/<id>` socket. |
 | `src/server/worktrees.ts` | Isolated worktrees: create (`pi/<name>` in `~/.pi-deck/worktrees`), merge into the base, remove. |
@@ -85,6 +86,9 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
   Host, Origin and device checks as `/ws` (one upgrade handler), only in the session's folder,
   closed with the session's key only, at most 12, idle ones killed after 12 hours and all of them
   on shutdown. Input is capped per message; the scrollback is capped at 256 kB.
+- **Every file path goes through `files.inside()`**: relative to the session folder, real path
+  inside it (symlinks and junctions), and for paths that do not exist yet, the nearest existing
+  ancestor inside it. Saving compares the mtime the client read.
 - **Review never applies a patch from the client.** The client names a hunk by id; the server
   finds it in git's current diff and builds the patch itself. Git-changing review routes use
   `idleRoot` (refused while the agent works).

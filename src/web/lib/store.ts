@@ -48,6 +48,8 @@ export interface AppState {
 	integrations: IntegrationStatus[];
 	settings?: Settings;
 	forges: Partial<Record<ForgeId, ForgeStatus>>;
+	/** Text another screen asks the composer of a session to add (a file path). */
+	insert?: { key: string; text: string };
 	/** Last change of each session this device has seen (lib/seen.ts). */
 	seen: Record<string, number>;
 	toast?: { id: number; text: string; kind: "info" | "error" };

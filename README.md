@@ -41,6 +41,8 @@ MCP servers and settings work exactly as they do in the terminal.
 - **Review.** The changes since the last commit, hunk by hunk: stage, unstage or revert, comment
   on lines for the agent, commit (with a suggested message), push, and open a pull or merge
   request.
+- **Files.** `@` suggests project files in the composer; browse, read (highlighted), edit and
+  save files of the session's folder, and mention a file or a line in the chat.
 - **Terminal.** Real shells in the session's folder, in tabs, on the PC and on the phone (with
   the keys a touch keyboard lacks).
 - **Isolated worktrees.** A session can work on its own branch in its own folder; merge it back

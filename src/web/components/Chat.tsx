@@ -10,7 +10,8 @@ import { watch } from "../lib/socket.ts";
 import { useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
 import { ActivitySheet, useActivityCount, WorkingLine } from "./Activity.tsx";
-import { Activity, Back, Bell, BellOff, More, TerminalWindow } from "./Icons.tsx";
+import { FilesSheet } from "./Files.tsx";
+import { Activity, Back, Bell, BellOff, Folder, More, TerminalWindow } from "./Icons.tsx";
 import { TerminalPanel } from "./Terminal.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
@@ -65,6 +66,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 	const [activity, setActivity] = useState(false);
 	const activeCount = useActivityCount(sessionKey);
 	const [termOpen, setTermOpen] = useState(false);
+	const [filesOpen, setFilesOpen] = useState(false);
 
 	// Opening a session, and every change while it is open, counts as seen.
 	useEffect(() => {
@@ -133,9 +135,15 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 						</IconButton>
 					)}
 					{summary?.cwd && (
-						<IconButton label={termOpen ? "Hide the terminal" : "Terminal"} onClick={() => setTermOpen(!termOpen)} active={termOpen}>
-							<TerminalWindow />
-						</IconButton>
+						// Wide screens only; on phones both are in the ⋯ menu.
+						<span className="hidden sm:contents">
+							<IconButton label="Files" onClick={() => setFilesOpen(true)}>
+								<Folder />
+							</IconButton>
+							<IconButton label={termOpen ? "Hide the terminal" : "Terminal"} onClick={() => setTermOpen(!termOpen)} active={termOpen}>
+								<TerminalWindow />
+							</IconButton>
+						</span>
 					)}
 					{summary && (
 						<div className="relative">
@@ -150,13 +158,28 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 						</div>
 					)}
 					{summary && (
-						<IconButton label="Name, pin and color" onClick={() => setMenu(true)}>
+						<IconButton label="More: name, pin, color, files, terminal" onClick={() => setMenu(true)}>
 							<More />
 						</IconButton>
 					)}
 				</div>
 			</header>
-			{menu && summary && <SessionMenu s={summary} onClose={() => setMenu(false)} />}
+			{menu && summary && (
+				<SessionMenu
+					s={summary}
+					onClose={() => setMenu(false)}
+					// On phones the header has room for two buttons; files and the terminal live here.
+					actions={
+						summary.cwd
+							? [
+									{ label: "Files", icon: <Folder size={18} />, onClick: () => (setMenu(false), setFilesOpen(true)) },
+									{ label: termOpen ? "Hide the terminal" : "Terminal", icon: <TerminalWindow size={18} />, onClick: () => (setMenu(false), setTermOpen(!termOpen)) },
+								]
+							: []
+					}
+				/>
+			)}
+			{filesOpen && <FilesSheet sessionKey={sessionKey} onClose={() => setFilesOpen(false)} />}
 			{activity && <ActivitySheet sessionKey={sessionKey} onClose={() => setActivity(false)} />}
 
 			{view?.error && !items.length ? (

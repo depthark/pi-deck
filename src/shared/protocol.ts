@@ -212,6 +212,19 @@ export interface ReviewFile {
 	binary?: boolean;
 }
 
+/** An entry of a folder listing. */
+export interface FileEntry {
+	name: string;
+	dir: boolean;
+	size?: number;
+}
+
+/** A file opened in the browser: text to show or edit, an image, or a binary to describe. */
+export type FileView =
+	| { kind: "text"; text: string; size: number; mtime: number }
+	| { kind: "image"; url: string; size: number; mtime: number }
+	| { kind: "binary"; size: number; mtime: number; tooLarge?: boolean };
+
 /** A terminal tab of a session. */
 export interface TerminalInfo {
 	id: string;

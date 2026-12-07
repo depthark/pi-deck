@@ -25,6 +25,7 @@ import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
 import { setMeta } from "./meta.ts";
 import { stop as stopProcess } from "./processes.ts";
+import * as files from "./files.ts";
 import * as review from "./review.ts";
 import * as terminal from "./terminal.ts";
 import { createWorktree, mergeWorktree, removeWorktree, worktreeOf } from "./worktrees.ts";
@@ -347,6 +348,25 @@ export function buildRoutes(config: Config, version: string): void {
 		return { pr, repo: await repoWithWorktree(root) };
 	});
 
+	// ----- files: @ mentions, browser, editor (inside the session folder only)
+	route("GET", "/api/sessions/:key/files", async ({ url, params }) => {
+		const cwd = sessionCwd(params[0]!);
+		return { files: files.search(await files.projectFiles(cwd), (url.searchParams.get("q") ?? "").slice(0, 200)) };
+	});
+
+	route("GET", "/api/sessions/:key/fs", ({ url, params }) => {
+		const rel = url.searchParams.get("path") ?? "";
+		return { path: rel, entries: files.listDir(sessionCwd(params[0]!), rel) };
+	});
+
+	route("GET", "/api/sessions/:key/fs/file", ({ url, params }) => files.readFile(sessionCwd(params[0]!), url.searchParams.get("path") ?? ""));
+
+	route("POST", "/api/sessions/:key/fs/file", async ({ req, params }) => {
+		const b = await json(req, 2 * 1024 * 1024);
+		if (typeof b.text !== "string") throw new HttpError(400, "Text is required.");
+		return files.writeFile(sessionCwd(params[0]!), str(b.path, 2000, "path"), b.text, typeof b.mtime === "number" ? b.mtime : undefined);
+	});
+
 	// ----- terminals
 	route("GET", "/api/terminal/shells", () => ({ shells: terminal.shells().map(({ id, label }) => ({ id, label })) }));
 
@@ -607,7 +627,7 @@ async function targetFolder(t: SessionTarget): Promise<string> {
 	return dir;
 }
 
-const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError ? new HttpError(e.status, e.message) : e);
+const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError || e instanceof files.FileError ? new HttpError(e.status, e.message) : e);
 
 /** The address the browser used: http on loopback, https through tailscale serve. */
 function originOf(req: http.IncomingMessage): string {

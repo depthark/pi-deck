@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.3
+
+- `@` in the composer suggests the project's files (git's view: tracked and untracked, not
+  ignored); arrows and Enter or Tab pick one, which writes `@path`.
+- Files: browse the session folder, find a file, read it with syntax highlighting (Markdown with
+  a preview, images shown), edit and save. Saving refuses when the file changed since you opened
+  it, so an edit by the agent is not overwritten. "Mention in chat" or a tap on a line number
+  puts `@path` or `path:line` into the composer.
+- On phones the header keeps two buttons; Files and the terminal moved into its ⋯ menu.
+- Security: file paths stay inside the session folder, symlinks and junctions included, also for
+  new files in new folders.
+- Fixed: on Windows runners and macOS the repo bar missed worktrees (8.3 and /private paths).
+
 ## 0.3.2
 
 - Review replaces Changes: the working tree as staged and unstaged hunks with line numbers.

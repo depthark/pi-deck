@@ -1,5 +1,5 @@
 // Name, pin and color of a session: from the ⋯ button in the list and in the chat header.
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { SessionColor, SessionSummary } from "../../shared/protocol.ts";
 import { SESSION_COLORS } from "../../shared/protocol.ts";
 import { setSessionMeta } from "../lib/actions.ts";
@@ -12,7 +12,7 @@ const COLOR_NAME: Record<SessionColor, string> = { red: "Red", orange: "Orange",
 /** The session's color as a CSS value, for dots and bars. */
 export const colorVar = (c: SessionColor) => `var(--tag-${c})`;
 
-export function SessionMenu({ s, onClose }: { s: SessionSummary; onClose: () => void }) {
+export function SessionMenu({ s, onClose, actions = [] }: { s: SessionSummary; onClose: () => void; actions?: { label: string; icon: ReactNode; onClick: () => void }[] }) {
 	const [title, setTitle] = useState(s.title);
 	const [busy, setBusy] = useState(false);
 
@@ -30,6 +30,16 @@ export function SessionMenu({ s, onClose }: { s: SessionSummary; onClose: () => 
 	return (
 		<Sheet title="Session" onClose={onClose}>
 			<div className="flex flex-col gap-5">
+				{actions.length > 0 && (
+					<div className="flex gap-2 sm:hidden">
+						{actions.map((a) => (
+							<Button key={a.label} onClick={a.onClick} className="flex-1">
+								{a.icon}
+								{a.label}
+							</Button>
+						))}
+					</div>
+				)}
 				<form
 					className="flex flex-col gap-1.5"
 					onSubmit={(e) => {

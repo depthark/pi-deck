@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Command } from "../../shared/protocol.ts";
 import { LIMITS } from "../../shared/protocol.ts";
 import { abortSession, sendPrompt } from "../lib/actions.ts";
@@ -6,7 +6,7 @@ import { api } from "../lib/api.ts";
 import { dictate, dictationSupported, type PendingImage, readImage, recordingSupported, startRecording } from "../lib/media.ts";
 import { VoiceStrip } from "./Voice.tsx";
 import { usePrefs } from "../lib/prefs.ts";
-import { toast, useStore } from "../lib/store.ts";
+import { setState, toast, useStore } from "../lib/store.ts";
 import { Clip, Close, Mic, Send, Stop } from "./Icons.tsx";
 import { IconButton } from "./ui.tsx";
 
@@ -65,6 +65,51 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 		}
 	}, [slash, commands, sessionKey]);
 	const matches = slash && commands ? commands.filter((c) => c.name.toLowerCase().startsWith(text.slice(1).toLowerCase())).slice(0, 8) : [];
+
+	// `@` before the caret: suggest project files; picking one writes `@path `.
+	const [caret, setCaret] = useState(0);
+	const mention = useMemo(() => {
+		const before = text.slice(0, caret);
+		const m = /(?:^|\s)@([^\s@]{0,120})$/.exec(before);
+		return m ? { q: m[1]!, start: before.length - m[1]!.length - 1 } : null;
+	}, [text, caret]);
+	const [fileHits, setFileHits] = useState<string[]>([]);
+	useEffect(() => {
+		if (!mention) return setFileHits([]);
+		let stale = false;
+		const t = setTimeout(
+			() =>
+				void api.get<{ files: string[] }>(`/api/sessions/${sessionKey}/files?q=${encodeURIComponent(mention.q)}`).then(
+					(r) => !stale && setFileHits(r.files.slice(0, 8)),
+					() => !stale && setFileHits([]),
+				),
+			120,
+		);
+		return () => {
+			stale = true;
+			clearTimeout(t);
+		};
+	}, [mention?.q, mention === null, sessionKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	const files = mention ? fileHits : [];
+
+	function pickFile(f: string) {
+		if (!mention) return;
+		const end = mention.start + 1 + mention.q.length;
+		const next = `${text.slice(0, mention.start)}@${f} ${text.slice(end)}`;
+		setText(next);
+		const at = mention.start + f.length + 2;
+		setCaret(at);
+		requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
+	}
+
+	// Text another screen asked to add (a path from the file browser).
+	const insert = useStore((s) => s.insert);
+	useEffect(() => {
+		if (!insert || insert.key !== sessionKey) return;
+		setText((cur) => (cur && !/\s$/.test(cur) ? `${cur} ${insert.text} ` : `${cur}${insert.text} `));
+		setState({ insert: undefined });
+		area.current?.focus();
+	}, [insert, sessionKey]);
 
 	async function addFiles(files: FileList | File[]) {
 		for (const f of [...files].slice(0, LIMITS.images - images.length)) {
@@ -150,6 +195,20 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 	return (
 		<div className="safe-bottom flex-none border-t border-line bg-bg/95 backdrop-blur">
 			<div className="mx-auto w-full max-w-3xl px-3 pt-2 pb-2 md:px-6">
+				{files.length > 0 && (
+					<ul role="listbox" aria-label="Files" className="mb-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow)]">
+						{files.map((f, i) => (
+							<li key={f} role="option" aria-selected={i === pick}>
+								<button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickFile(f)} className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left ${i === pick ? "bg-sunken" : ""}`}>
+									<span className="min-w-0 flex-1 truncate font-mono text-[14px]">
+										{f.slice(f.lastIndexOf("/") + 1)}
+										<span className="text-faint"> {f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : ""}</span>
+									</span>
+								</button>
+							</li>
+						))}
+					</ul>
+				)}
 				{matches.length > 0 && (
 					<ul role="listbox" aria-label="Commands" className="mb-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow)]">
 						{matches.map((c, i) => (
@@ -206,8 +265,10 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 						placeholder={transcribing ? "Transcribing…" : listening ? "Listening…" : busy ? "Add a follow-up" : "Message pi"}
 						onChange={(e) => {
 							setText(e.target.value);
+							setCaret(e.target.selectionStart ?? e.target.value.length);
 							setPick(0);
 						}}
+						onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
 						onPaste={(e) => {
 							const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
 							if (files.length) {
@@ -216,6 +277,12 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 							}
 						}}
 						onKeyDown={(e) => {
+							if (files.length) {
+								if (e.key === "ArrowDown") return e.preventDefault(), setPick((pick + 1) % files.length);
+								if (e.key === "ArrowUp") return e.preventDefault(), setPick((pick - 1 + files.length) % files.length);
+								if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) return e.preventDefault(), pickFile(files[pick]!);
+								if (e.key === "Escape") return e.preventDefault(), setFileHits([]);
+							}
 							if (matches.length) {
 								if (e.key === "ArrowDown") return e.preventDefault(), setPick((pick + 1) % matches.length);
 								if (e.key === "ArrowUp") return e.preventDefault(), setPick((pick - 1 + matches.length) % matches.length);

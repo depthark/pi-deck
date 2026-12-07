@@ -19,6 +19,7 @@ access to a terminal on that machine.
 | Pictures named in output | A file path in a reply or tool output that points to an existing png, jpeg, webp or gif (15 MB at most) is read and shown in the chat. A paired device can already make the agent read any file, so this adds no access; other file types are never served. |
 | Background programs | The Activity sheet stops only processes pi-deck saw a tool call of that session start, by pid, after checking the start time again (pids are reused). It never kills by name or by a pid it did not track. |
 | Changes sheet | Shows `git diff` of the session's folder and the text of new files (200 kB each, symlinks not followed). It reads nothing a paired device could not already ask the agent to read. |
+| Files | A paired device can read and change files in a session's folder, as the agent can. Paths are resolved inside that folder only, following symlinks and junctions to their real place; a link that leads out is refused, also for new files in new folders. |
 | Terminal | A paired device can open a shell in a session's folder: the same power the agent has. The terminal socket goes through the same Host, Origin and device checks as the rest of the app; there is no other way in. Remove a device to take this away. |
 | Agent tool use | Optional approvals: the agent waits for Allow / Deny before chosen tools. Off by default, like pi itself. |
 
