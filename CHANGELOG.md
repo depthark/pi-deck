@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Desktop app for Windows, macOS (Apple silicon) and Linux: pi-deck and its server in one install,
   no Node needed. It lives in the tray, whose icon shows when an agent works, needs you or failed;
