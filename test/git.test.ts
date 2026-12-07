@@ -158,7 +158,7 @@ const gitlabServer = fakeServer(async (req, res, u, body, json) => {
 // ---------------------------------------------------------------- fake GitHub (Enterprise Server layout)
 
 const SECRET = "gh-secret-0123456789";
-const gh = { challenge: "", token: "", repos: new Map<number, any>(), nextId: 500, revoked: [] as string[] };
+const gh = { challenge: "", token: "", repos: new Map<number, any>(), nextId: 500, revoked: [] as string[], pulls: [] as any[] };
 let ghBase = "";
 
 const githubServer = fakeServer(async (req, res, u, body, json) => {
@@ -180,6 +180,16 @@ const githubServer = fakeServer(async (req, res, u, body, json) => {
 		if (req.headers.authorization !== `Bearer ${gh.token}`) return json(401, { message: "Bad credentials" });
 		if (p === "/user") return json(200, { id: 9, login: "octo", name: "Octo Cat" });
 		if (p === "/user/orgs") return json(200, [{ login: "acme" }]);
+		const pulls = /^\/repos\/([^/]+)\/([^/]+)\/pulls$/.exec(p);
+		if (pulls && req.method === "POST") {
+			const b = JSON.parse(body);
+			const pr = { number: gh.pulls.length + 1, title: b.title, state: "open", head: b.head, base: b.base, html_url: `${ghBase}/${pulls[1]}/${pulls[2]}/pull/${gh.pulls.length + 1}` };
+			gh.pulls.push(pr);
+			return json(201, pr);
+		}
+		if (pulls) return json(200, gh.pulls.filter((x) => `${pulls[1]}:${x.head}` === u.searchParams.get("head")));
+		const repoMeta = /^\/repos\/([^/]+)\/([^/]+)$/.exec(p);
+		if (repoMeta) return json(200, { full_name: `${repoMeta[1]}/${repoMeta[2]}`, default_branch: "master" });
 		if (p === "/user/repos" && req.method === "GET") return json(200, [...gh.repos.values()].reverse());
 		const org = /^\/orgs\/([^/]+)\/repos$/.exec(p);
 		if ((p === "/user/repos" || org) && req.method === "POST") {
@@ -475,6 +485,23 @@ test("GitHub lists repositories and organizations and creates in an organization
 	assert.equal(p.pathWithNamespace, "acme/Team-Tool");
 	assert.equal(p.visibility, "public");
 	await assert.rejects(github.github.createProject({ name: "x", owner: "../evil", visibility: "private", defaultBranch: "master" }), /Unknown organization/);
+});
+
+test("a pull request pushes the branch and opens on the connected forge", needsBackend, async () => {
+	const review = await import("../src/server/review.ts");
+	const dir = path.join(workspace, "Hello-World");
+	sh(["switch", "-qc", "feature/pr"], dir);
+	fs.writeFileSync(path.join(dir, "pr.txt"), "x\n");
+	sh(["add", "."], dir);
+	sh(["commit", "-qm", "For a PR"], dir);
+	await assert.rejects(review.createPullRequest(dir, { title: " " }), /title/);
+	const pr = await review.createPullRequest(dir, { title: "Add pr.txt", body: "Why" });
+	assert.equal(pr.number, 1);
+	assert.equal(gh.pulls[0].base, "master", "the project's default branch");
+	assert.equal(sh(["log", "-1", "--format=%s", "feature/pr"], path.join(servedGh, "octo", "Hello-World.git")), "For a PR", "the branch was pushed first");
+	assert.equal((await review.findPullRequest(dir))?.url, pr.url);
+	sh(["switch", "-q", "master"], dir);
+	await assert.rejects(review.createPullRequest(dir, { title: "x" }), /target branch/);
 });
 
 test("the repository list merges both forges and marks clones", needsBackend, async () => {

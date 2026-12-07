@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.2
+
+- Review replaces Changes: the working tree as staged and unstaged hunks with line numbers.
+  Stage, unstage or revert a hunk or a whole file (revert asks once more in place; a new file is
+  deleted). pi-deck always rebuilds the patch from git's own diff, so a hunk from an old list is
+  refused instead of applied.
+- Comment on any line of a diff; the comments go to the agent as one message with the file, the
+  line and the code.
+- Commit with a message the session's model suggests on request (one call outside the
+  conversation), Commit and push, Push.
+- Pull requests on GitHub and merge requests on GitLab: pushes the branch and opens the request
+  into the default branch (or into a worktree's base); an open request of the branch is linked.
+
 ## 0.3.1
 
 - Terminal: real shells (a PTY) in the session's folder, in tabs, from the header's terminal

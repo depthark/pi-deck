@@ -263,6 +263,22 @@ export function summary(l: Live): SessionSummary {
 	});
 }
 
+/** One answer from the session's model (or pi's default one), outside the conversation:
+ *  nothing is added to the session. For small jobs such as a commit message. */
+export async function completeOnce(key: string, cwd: string, system: string, text: string): Promise<string> {
+	const rt = await modelRuntime();
+	let model = live.get(key)?.session.model;
+	if (!model) {
+		const s = settingsFor(cwd);
+		const id = s.getDefaultModel();
+		const all = rt.getModels(s.getDefaultProvider());
+		model = all.find((m) => m.id === id) ?? all[0];
+	}
+	if (!model) throw new Error("No model is set up in pi.");
+	const msg = await rt.completeSimple(model, { systemPrompt: system, messages: [{ role: "user", content: text, timestamp: Date.now() }] });
+	return textOf(msg.content as any).trim();
+}
+
 export function liveSummary(key: string): SessionSummary | undefined {
 	const l = live.get(key);
 	return l && summary(l);

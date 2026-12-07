@@ -38,7 +38,9 @@ MCP servers and settings work exactly as they do in the terminal.
 - **See what runs.** Sub-agents as cards with their task and answer; programs the agent left
   running in the background (a dev server, a watcher) under **Activity**, with Stop; a working
   line with the time and the current step.
-- **Changes.** The files changed since the last commit, with diffs, one tap from the chat.
+- **Review.** The changes since the last commit, hunk by hunk: stage, unstage or revert, comment
+  on lines for the agent, commit (with a suggested message), push, and open a pull or merge
+  request.
 - **Terminal.** Real shells in the session's folder, in tabs, on the PC and on the phone (with
   the keys a touch keyboard lacks).
 - **Isolated worktrees.** A session can work on its own branch in its own folder; merge it back

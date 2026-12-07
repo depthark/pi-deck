@@ -1,7 +1,7 @@
 // Steps (tool calls in words), diffs, programs left running in the background, and the
 // working tree's changes.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +11,6 @@ process.env.PI_DECK_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "pi-deck-activi
 
 const tools = await import("../src/web/lib/tools.ts");
 const processes = await import("../src/server/processes.ts");
-const git = await import("../src/server/git.ts");
 
 test("tool calls read as steps", () => {
 	assert.deepEqual(tools.describe("read", { path: "src/a.ts" }, false), { kind: "read", verb: "Read", target: "src/a.ts" });
@@ -62,27 +61,4 @@ test("a program a finished tool call left running is listed and can be stopped",
 	await new Promise((r) => setTimeout(r, 500));
 	const alive = (await processes.processTable()).some((p) => p.pid === list[0]!.pid);
 	assert.equal(alive, false);
-});
-
-test("changes list modified and new files with a diff", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-deck-changes-"));
-	const sh = (...a: string[]) => execFileSync("git", a, { cwd: dir, env: { ...process.env, GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@e", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@e" } });
-	sh("init", "-q", "--initial-branch=master");
-	fs.writeFileSync(path.join(dir, "a.txt"), "one\ntwo\n");
-	sh("add", "-A");
-	sh("commit", "-qm", "init");
-	fs.writeFileSync(path.join(dir, "a.txt"), "one\n2\n");
-	fs.writeFileSync(path.join(dir, "new.txt"), "hello\n");
-	const c = await git.changes(dir);
-	assert.deepEqual(
-		c.files.map((f) => [f.path, f.status, f.added, f.removed]),
-		[
-			["a.txt", "modified", 1, 1],
-			["new.txt", "untracked", 1, undefined],
-		],
-	);
-	assert.match(c.diff, /^-two$/m);
-	assert.match(c.diff, /^\+2$/m);
-	assert.match(c.diff, /^\+hello$/m);
-	assert.equal(c.truncated, false);
 });

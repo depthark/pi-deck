@@ -7,7 +7,7 @@ import { api } from "../lib/api.ts";
 import { folder } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import { toast, useStore } from "../lib/store.ts";
-import { ChangesSheet } from "./Activity.tsx";
+import { ReviewSheet } from "./Review.tsx";
 import { Branch, Check, Copy, Diff, External, Folder, Layers, Plus, Repo, Search, Upload } from "./Icons.tsx";
 import { Button, Row, Section, Segmented, Sheet } from "./ui.tsx";
 
@@ -285,7 +285,7 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 					</button>
 				)}
 				{!!repo.changes && (
-					<button type="button" onClick={() => setSheet("changes")} className={`${chip} hover:bg-sunken hover:text-fg`} title="Show what changed">
+					<button type="button" onClick={() => setSheet("changes")} className={`${chip} hover:bg-sunken hover:text-fg`} title="Review, stage and commit the changes">
 						<Diff size={15} />
 						<span className="tabular-nums">{repo.changes} changed</span>
 					</button>
@@ -305,7 +305,7 @@ export function RepoBar({ sessionKey, deck, busy, empty, model }: { sessionKey: 
 				)}
 			</div>
 			{sheet === "repo" && <ChangeRepo sessionKey={sessionKey} model={model} onClose={() => setSheet(null)} />}
-			{sheet === "changes" && <ChangesSheet sessionKey={sessionKey} onClose={() => setSheet(null)} />}
+			{sheet === "changes" && <ReviewSheet sessionKey={sessionKey} busy={busy} onClose={() => (setSheet(null), refresh())} onRepo={setRepo} />}
 			{sheet === "worktree" && repo.worktree && <WorktreeSheet sessionKey={sessionKey} repo={repo} busy={busy} onClose={() => setSheet(null)} onDone={(r) => (r ? setRepo(r) : refresh())} />}
 			{sheet === "branch" && repo.git && <BranchSheet sessionKey={sessionKey} onClose={() => setSheet(null)} onDone={setRepo} />}
 			{sheet === "publish" && <PublishSheet sessionKey={sessionKey} defaultName={repo.name} onClose={() => setSheet(null)} onDone={setRepo} />}

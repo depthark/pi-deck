@@ -1,14 +1,13 @@
-// What the agent is doing besides talking: the working line above the composer, the Activity
-// sheet (running steps, sub-agents, programs left running in the background) and the Changes
-// sheet (the working tree's diff against HEAD).
+// What the agent is doing besides talking: the working line above the composer and the Activity
+// sheet (running steps, sub-agents, programs left running in the background).
 import { useEffect, useMemo, useState } from "react";
 import type { BackgroundProcess, ChatItem } from "../../shared/protocol.ts";
 import { api } from "../lib/api.ts";
 import { ago, duration } from "../lib/format.ts";
 import { toast, useStore } from "../lib/store.ts";
-import { type DiffLine, isAgentTool, stepOf } from "../lib/tools.ts";
+import { isAgentTool, stepOf } from "../lib/tools.ts";
 import { Agent, Terminal } from "./Icons.tsx";
-import { DiffView, type ToolItem } from "./Steps.tsx";
+import type { ToolItem } from "./Steps.tsx";
 import { Button, Sheet } from "./ui.tsx";
 
 const EMPTY: BackgroundProcess[] = [];
@@ -147,74 +146,6 @@ export function ActivitySheet({ sessionKey, onClose }: { sessionKey: string; onC
 					)}
 				</section>
 			</div>
-		</Sheet>
-	);
-}
-
-// ---------------------------------------------------------------- changes
-
-type Change = { path: string; status: "modified" | "added" | "deleted" | "untracked"; added?: number; removed?: number };
-
-/** Unified diff → per-file lines for DiffView. */
-function splitDiff(diff: string): Map<string, DiffLine[]> {
-	const out = new Map<string, DiffLine[]>();
-	let cur: DiffLine[] | undefined;
-	for (const line of diff.split("\n")) {
-		const head = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
-		if (head) {
-			cur = [];
-			out.set(head[2]!, cur);
-			continue;
-		}
-		if (!cur || /^(index |--- |\+\+\+ |new file|deleted file|old mode|new mode|similarity|Binary files)/.test(line)) continue;
-		if (line.startsWith("@@")) cur.push({ t: "same", s: line.replace(/^@@ [^@]+ @@ ?/, "⋯ ") });
-		else if (line.startsWith("+")) cur.push({ t: "add", s: line.slice(1) });
-		else if (line.startsWith("-")) cur.push({ t: "del", s: line.slice(1) });
-		else if (line.startsWith(" ")) cur.push({ t: "same", s: line.slice(1) });
-	}
-	return out;
-}
-
-const LABEL: Record<Change["status"], string> = { modified: "M", added: "A", deleted: "D", untracked: "New" };
-
-export function ChangesSheet({ sessionKey, onClose }: { sessionKey: string; onClose: () => void }) {
-	const [data, setData] = useState<{ files: Change[]; diff: string; truncated: boolean } | null>(null);
-	const [error, setError] = useState<string>();
-	const [open, setOpen] = useState<string>();
-	useEffect(() => {
-		api.get<{ files: Change[]; diff: string; truncated: boolean }>(`/api/sessions/${sessionKey}/changes`).then(setData, (e) => setError(e.message));
-	}, [sessionKey]);
-	const byFile = useMemo(() => (data ? splitDiff(data.diff) : new Map<string, DiffLine[]>()), [data]);
-	return (
-		<Sheet title="Changes" onClose={onClose} wide>
-			{error ? (
-				<p role="alert" className="text-bad">{error}</p>
-			) : !data ? (
-				<p className="text-muted">Loading…</p>
-			) : !data.files.length ? (
-				<p className="text-muted">No changes against the last commit.</p>
-			) : (
-				<div className="flex flex-col gap-1">
-					{data.files.map((f) => {
-						const lines = byFile.get(f.path);
-						const isOpen = open === f.path;
-						return (
-							<div key={f.path}>
-								<button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? undefined : f.path)} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-left hover:bg-sunken">
-									<span className={`w-9 flex-none text-center font-mono text-[12px] font-semibold ${f.status === "deleted" ? "text-bad" : f.status === "modified" ? "text-warn" : "text-ok"}`}>{LABEL[f.status]}</span>
-									<span className="min-w-0 flex-1 truncate font-mono text-[13px]">{f.path}</span>
-									<span className="flex-none font-mono text-[12px] tabular-nums">
-										{f.added !== undefined && <span className="text-[var(--diff-add-fg)]">+{f.added} </span>}
-										{!!f.removed && <span className="text-[var(--diff-del-fg)]">−{f.removed}</span>}
-									</span>
-								</button>
-								{isOpen && <div className="pb-2 pl-2">{lines?.length ? <DiffView lines={lines} /> : <p className="px-2 text-[13px] text-muted">No text diff (binary, too large or unreadable).</p>}</div>}
-							</div>
-						);
-					})}
-					{data.truncated && <p className="px-2 pt-2 text-[12px] text-faint">The diff is long; later files are not shown.</p>}
-				</div>
-			)}
 		</Sheet>
 	);
 }

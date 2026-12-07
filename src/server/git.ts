@@ -152,53 +152,6 @@ export async function branches(root: string): Promise<{ current?: string; local:
 	return { current, local, remote: remote.filter((r) => !local.includes(r)) };
 }
 
-const MAX_DIFF_CHARS = 400_000;
-
-type Change = { path: string; status: "modified" | "added" | "deleted" | "untracked"; added?: number; removed?: number };
-
-/** What changed in the working tree against HEAD: files with line counts, and the unified diff
- *  (cut at 400 kB). New text files show in full; binary files only by name. */
-export async function changes(root: string): Promise<{ files: Change[]; diff: string; truncated: boolean }> {
-	const hasHead = await git(["rev-parse", "--verify", "--quiet", "HEAD"], root).then(
-		() => true,
-		() => false,
-	);
-	const against = hasHead ? ["HEAD"] : ["--cached"];
-	const q = ["-c", "core.quotepath=off"];
-	const [numstat, names, untracked] = await Promise.all([
-		git([...q, "diff", "--numstat", "--no-renames", ...against], root, 30_000),
-		git([...q, "diff", "--name-status", "--no-renames", ...against], root, 30_000),
-		git([...q, "ls-files", "--others", "--exclude-standard"], root, 30_000),
-	]);
-	const rows = (s: string) => s.split("\n").filter(Boolean);
-	const status = new Map(rows(names).map((l) => [l.slice(2), l[0] === "A" ? "added" : l[0] === "D" ? "deleted" : "modified"] as const));
-	const files: Change[] = rows(numstat).map((l) => {
-		const [a, r, ...p] = l.split("\t");
-		const file = p.join("\t");
-		return { path: file, status: status.get(file) ?? "modified", added: a === "-" ? undefined : Number(a), removed: r === "-" ? undefined : Number(r) };
-	});
-	for (const file of rows(untracked).slice(0, 500)) files.push({ path: file, status: "untracked" });
-	let diff = await git([...q, "diff", "--no-color", "--no-ext-diff", "--no-renames", ...against], root, 30_000);
-	// Untracked text files as "new file" diffs, so the agent's new files show up too.
-	for (const f of files.filter((x) => x.status === "untracked").slice(0, 50)) {
-		if (diff.length > MAX_DIFF_CHARS) break;
-		try {
-			const abs = path.join(root, f.path);
-			// lstat: a symlink in the repository is not followed out of it.
-			const st = fs.lstatSync(abs);
-			if (!st.isFile() || st.size > 200_000) continue;
-			const text = fs.readFileSync(abs, "utf8");
-			if (text.includes("\0")) continue;
-			const lines = text.replace(/\n$/, "").split("\n");
-			f.added = lines.length;
-			diff += `diff --git a/${f.path} b/${f.path}\nnew file\n--- /dev/null\n+++ b/${f.path}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join("\n")}\n`;
-		} catch {
-			/* unreadable: listed by name only */
-		}
-	}
-	return { files, diff: diff.slice(0, MAX_DIFF_CHARS), truncated: diff.length > MAX_DIFF_CHARS };
-}
-
 async function checkBranchName(root: string, name: string): Promise<string> {
 	const n = name.trim();
 	if (!n || n.length > 200 || n.startsWith("-")) throw new GitError("That is not a valid branch name.");

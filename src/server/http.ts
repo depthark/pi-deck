@@ -25,6 +25,7 @@ import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
 import { setMeta } from "./meta.ts";
 import { stop as stopProcess } from "./processes.ts";
+import * as review from "./review.ts";
 import * as terminal from "./terminal.ts";
 import { createWorktree, mergeWorktree, removeWorktree, worktreeOf } from "./worktrees.ts";
 import { addSubscription, notify, pushCount, recent, removeSubscription, setViewing, vapidPublicKey } from "./notify.ts";
@@ -275,6 +276,77 @@ export function buildRoutes(config: Config, version: string): void {
 		return { ok: true };
 	});
 
+	// ----- review: hunks, commit, push, pull / merge requests
+	route("GET", "/api/sessions/:key/review", async ({ params }) => {
+		const info = await repoWithWorktree(sessionCwd(params[0]!));
+		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
+		return { repo: info, files: await review.review(info.root) };
+	});
+
+	route("POST", "/api/sessions/:key/review/hunk", async ({ req, params }) => {
+		const b = await json(req, 4096);
+		const root = await idleRoot(params[0]!);
+		if (!["stage", "unstage", "revert"].includes(b.action)) throw new HttpError(400, "Unknown action.");
+		await review.hunkAction(root, str(b.file, 1000, "file"), str(b.id, 64, "hunk"), b.action);
+		return { files: await review.review(root) };
+	});
+
+	route("POST", "/api/sessions/:key/review/file", async ({ req, params }) => {
+		const b = await json(req, 4096);
+		const root = await idleRoot(params[0]!);
+		if (!["stage", "unstage", "revert"].includes(b.action)) throw new HttpError(400, "Unknown action.");
+		await review.fileAction(root, str(b.file, 1000, "file"), b.action);
+		return { files: await review.review(root) };
+	});
+
+	route("POST", "/api/sessions/:key/review/stage-all", async ({ params }) => {
+		const root = await idleRoot(params[0]!);
+		await review.stageAll(root);
+		return { files: await review.review(root) };
+	});
+
+	route("POST", "/api/sessions/:key/review/commit", async ({ req, params }) => {
+		const b = await json(req, 64 * 1024);
+		const root = await idleRoot(params[0]!);
+		const r = await review.commit(root, str(b.message, 20_000, "message"), b.push === true);
+		return { ...r, files: await review.review(root), repo: await repoWithWorktree(root) };
+	});
+
+	route("POST", "/api/sessions/:key/review/push", async ({ params }) => {
+		const root = await idleRoot(params[0]!);
+		await review.pushBranch(root);
+		return { repo: await repoWithWorktree(root) };
+	});
+
+	route("POST", "/api/sessions/:key/review/suggest", async ({ params }) => {
+		const cwd = sessionCwd(params[0]!);
+		const info = await git.repoInfo(cwd);
+		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
+		const diff = await review.diffForMessage(info.root);
+		if (!diff.trim()) throw new HttpError(409, "There is nothing to describe.");
+		const text = await hub.completeOnce(
+			params[0]!,
+			cwd,
+			"You write git commit messages. Reply with the message only: a subject line in the imperative, at most 72 characters, then a blank line and a short body only when the change needs one. No code fences, no quotes.",
+			`Write the commit message for this change:\n\n${diff}`,
+		);
+		return { message: text.replace(/^```[a-z]*\n?|```$/g, "").trim() };
+	});
+
+	route("GET", "/api/sessions/:key/review/pr", async ({ params }) => {
+		const info = await git.repoInfo(sessionCwd(params[0]!));
+		if (!info.git) return {};
+		return { pr: await review.findPullRequest(info.root).catch(() => undefined) };
+	});
+
+	route("POST", "/api/sessions/:key/review/pr", async ({ req, params }) => {
+		const b = await json(req, 64 * 1024);
+		const root = await idleRoot(params[0]!);
+		const w = worktreeOf(root);
+		const pr = await review.createPullRequest(root, { title: str(b.title, 250, "title"), body: typeof b.body === "string" ? b.body.slice(0, 50_000) : "", base: b.base ? str(b.base, 200, "base") : w?.base });
+		return { pr, repo: await repoWithWorktree(root) };
+	});
+
 	// ----- terminals
 	route("GET", "/api/terminal/shells", () => ({ shells: terminal.shells().map(({ id, label }) => ({ id, label })) }));
 
@@ -300,12 +372,6 @@ export function buildRoutes(config: Config, version: string): void {
 		const info = await git.repoInfo(sessionCwd(params[0]!));
 		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
 		return git.branches(info.root);
-	});
-
-	route("GET", "/api/sessions/:key/changes", async ({ params }) => {
-		const info = await git.repoInfo(sessionCwd(params[0]!));
-		if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
-		return git.changes(info.root);
 	});
 
 	route("POST", "/api/sessions/:key/branch", async ({ req, params }) => {
@@ -516,6 +582,15 @@ function idleDeckCwd(key: string): string {
 	if (!l) throw new HttpError(409, "Open this session in pi-deck first.");
 	if (l.status !== "idle" && l.status !== "error") throw new HttpError(409, "Wait until the agent finishes.");
 	return l.cwd;
+}
+
+/** The repository root of a session whose agent is not working right now (git changes wait). */
+async function idleRoot(key: string): Promise<string> {
+	const l = hub.liveInfo(key);
+	if (l && l.status !== "idle" && l.status !== "error") throw new HttpError(409, "Wait until the agent finishes.");
+	const info = await git.repoInfo(sessionCwd(key));
+	if (!info.git) throw new HttpError(409, "This folder is not a git repository.");
+	return info.root;
 }
 
 async function repoWithWorktree(dir: string) {

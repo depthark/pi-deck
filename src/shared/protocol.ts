@@ -196,6 +196,22 @@ export interface RepoInfo {
 	worktree?: { branch: string; base: string; repo: string };
 }
 
+/** One hunk of a diff, with line numbers on both sides. */
+export interface ReviewHunk {
+	id: string;
+	header: string;
+	lines: { t: "same" | "add" | "del"; s: string; old?: number; new?: number }[];
+}
+
+/** A changed file in Review: what is staged and what is not. */
+export interface ReviewFile {
+	path: string;
+	status?: "modified" | "added" | "deleted" | "untracked";
+	staged: ReviewHunk[];
+	unstaged: ReviewHunk[];
+	binary?: boolean;
+}
+
 /** A terminal tab of a session. */
 export interface TerminalInfo {
 	id: string;
