@@ -191,8 +191,14 @@ async function sampleNow(): Promise<void> {
 		// init). Taken when they started during a tool call whose command names their program.
 		const ancestors = new Set<number>();
 		for (let p = alive.get(process.pid), n = 0; p && n < 50; p = alive.get(p.ppid), n++) ancestors.add(p.ppid);
+		// A parent younger than its child is a reused pid (Windows hands a dead shell's pid to the
+		// next process, often the PowerShell reading this table), so the child is still an orphan.
+		const hasParent = (p: Proc) => {
+			const parent = alive.get(p.ppid);
+			return !!parent && p.ppid !== 1 && parent.started <= p.started + 1000;
+		};
 		for (const p of table) {
-			if (family.has(p.pid) || own.has(p.pid) || ancestors.has(p.pid) || (alive.has(p.ppid) && p.ppid !== 1)) continue;
+			if (family.has(p.pid) || own.has(p.pid) || ancestors.has(p.pid) || hasParent(p)) continue;
 			const owner = ownerOf(p, true);
 			if (!owner || tracked.size >= MAX_TRACKED) continue;
 			family.add(p.pid);

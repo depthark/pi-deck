@@ -11,6 +11,8 @@
   When a pi-deck already runs on the port, the app uses it instead of starting its own.
 - Installers are built by CI for each release and attached to it. They are not signed yet: see the
   README for the first start.
+- Background programs: one whose shell had exited is found even when Windows has already given
+  that shell's process id to another program.
 - Sheets fade their backdrop in, toasts rise in, and answers wrap without a lonely last word.
 - Website: the desktop app, every feature since 0.3 with an icon, a row of phone screenshots, an
   FAQ, and π in the header. Sections rise into view as you scroll (not with reduced motion).
