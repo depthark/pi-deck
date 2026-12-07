@@ -43,9 +43,9 @@ export function QuickPrompt() {
 
 	useEffect(() => {
 		if (!sent) return;
-		watch([sent.key]);
+		const release = watch(sent.key);
 		void loadSession(sent.key, true);
-		return () => watch([]);
+		return release;
 	}, [sent?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	async function submit() {

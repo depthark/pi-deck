@@ -130,3 +130,11 @@ test("deleting moves a session to the trash; Undo puts it back; old trash emptie
 	trash.emptyOld(Date.now() + 31 * 24 * 3600_000);
 	await assert.rejects(trash.restoreSession(again), /no longer in the trash/, "emptied after 30 days");
 });
+
+test("the board's line: the last answer of a session opened from its file", async () => {
+	const key = await hub.openSession(file);
+	const s = hub.liveSummary(key)!;
+	assert.ok(s.activity && s.activity.length <= 160, "a short line");
+	assert.match(s.activity!, /answer|More/);
+	assert.equal(s.ask, undefined, "nothing waits for Allow / Deny");
+});

@@ -37,6 +37,7 @@ export const Branch = (p: P) => <Icon {...p}><circle cx="6.5" cy="5.5" r="2" /><
 export const Repo = (p: P) => <Icon {...p}><path d="M6 4.5h11.5v13H7.5A1.5 1.5 0 006 19M6 19a1.5 1.5 0 001.5 1.5h10V17.5M6 19V4.5" /></Icon>;
 export const Upload = (p: P) => <Icon {...p}><path d="M7 17.5a4.5 4.5 0 01-.6-9A6 6 0 0118 9.5a4 4 0 01-.5 8M12 12v8M9 15l3-3 3 3" /></Icon>;
 export const Pin = (p: P) => <Icon {...p}><path d="M9 4.5h6M10 4.5v5.5l-3.5 4h11L14 10V4.5M12 14v6" /></Icon>;
+export const Board = (p: P) => <Icon {...p}><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></Icon>;
 export const Trash = (p: P) => <Icon {...p}><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></Icon>;
 export const More = (p: P) => <Icon {...p}><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none" /></Icon>;
 export const FileText = (p: P) => <Icon {...p}><path d="M14 3.5H7.5A1.5 1.5 0 006 5v14a1.5 1.5 0 001.5 1.5h9A1.5 1.5 0 0018 19V7.5zM14 3.5V7.5h4M9 12h6M9 15.5h6" /></Icon>;

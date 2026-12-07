@@ -76,6 +76,9 @@ MCP servers and settings work exactly as they do in the terminal.
   the keys a touch keyboard lacks).
 - **Isolated worktrees.** A session can work on its own branch in its own folder; merge it back
   or remove it from the bar under the chat.
+- **Agents side by side.** The Agents tab shows every active agent as a card: needs you,
+  failed, working, done (finished, not opened yet) or idle, with the step it is on and Allow /
+  Deny on the card. On a computer, open up to four as live chats next to each other.
 - **Every session in one list.** Sessions you start in pi-deck, sessions from `pi` in a terminal,
   and sessions of other programs that use pi (for example a chat bot) shown live as they run.
   Pin, rename, color and delete sessions (the ⋯ button in the list or in the chat header). Deleted
@@ -90,11 +93,13 @@ MCP servers and settings work exactly as they do in the terminal.
 - **Voice.** One microphone button: speech to text on your own server (any Whisper-compatible
   endpoint), or the browser's dictation.
 - **Find things fast.** Ctrl/⌘ K jumps to any session; the list shows which agents work, wait
-  for you or failed, and which sessions changed since you looked.
+  for you, failed or finished since you looked.
 - **Repositories.** Pick where a session works from a list under the chat: your GitHub and
   GitLab repositories (cloned on first use), git folders in your workspace, or a new local
   project. Switch or create branches, and turn a local folder into a new repository with one push.
 - **π.** A small animated companion that shows what the agent is doing.
+
+![The Agents tab on a computer: agents as cards with their state, three of them open as live chats side by side](docs/assets/agents-desktop.png)
 
 Remote access goes through [Tailscale](https://tailscale.com): pi-deck never listens on your
 network. See [SECURITY.md](SECURITY.md).

@@ -7,13 +7,11 @@ import { applyTheme } from "./lib/prefs.ts";
 import { registerServiceWorker } from "./lib/push.ts";
 import { initRouter, navigate } from "./lib/router.ts";
 import { initDesktop } from "./lib/desktop.ts";
-import { loadSeen } from "./lib/seen.ts";
 import { connect } from "./lib/socket.ts";
 import { unlockAudio } from "./lib/sound.ts";
 import { setState, subscribe, getState } from "./lib/store.ts";
 
 applyTheme();
-setState({ seen: loadSeen() });
 initRouter();
 initDesktop();
 void registerServiceWorker();

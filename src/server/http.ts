@@ -23,7 +23,7 @@ import { emit, keyOf, onEvent } from "./bus.ts";
 import { type Config, type Device, loadState, saveState, settings } from "./config.ts";
 import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
-import { setMeta } from "./meta.ts";
+import { markSeen, setMeta } from "./meta.ts";
 import { stop as stopProcess } from "./processes.ts";
 import * as files from "./files.ts";
 import * as usage from "./usage.ts";
@@ -853,10 +853,20 @@ function attachWebSocket(server: http.Server, config: Config, version: string): 
 	});
 }
 
+/** Opening or leaving a session counts as having seen it: "done" turns to idle on every device. */
+function seen(keys: string[]): void {
+	if (!keys.length) return;
+	markSeen(keys);
+	for (const k of keys) {
+		const s = hub.liveSummary(k) ?? fileSummary(k);
+		if (s) emit({ t: "session", summary: s });
+	}
+}
+
 function connection(ws: WebSocket, device: Device, version: string): void {
 	const keys = new Set<string>();
 	let status = false;
-	let viewing: string | null = null;
+	let viewing: string[] = [];
 	const out = (e: ServerEvent) => {
 		// Back-pressure: a client that cannot keep up gets dropped and resyncs on reconnect.
 		if (ws.bufferedAmount > 8 * 1024 * 1024) return ws.terminate();
@@ -895,9 +905,12 @@ function connection(ws: WebSocket, device: Device, version: string): void {
 			if (m.on !== status) watchStatus(m.on ? 1 : -1);
 			status = !!m.on;
 		} else if (m.t === "viewing") {
-			const next = typeof m.key === "string" && m.key.length < 200 ? m.key : null;
+			const raw = Array.isArray(m.keys) ? m.keys : m.key ? [m.key] : [];
+			const next = [...new Set(raw.filter((k): k is string => typeof k === "string" && k.length < 200))].slice(0, 8);
+			const changed = [...viewing.filter((k) => !next.includes(k)), ...next.filter((k) => !viewing.includes(k))];
 			setViewing(viewing, next);
 			viewing = next;
+			seen(changed);
 		}
 	});
 
@@ -908,6 +921,7 @@ function connection(ws: WebSocket, device: Device, version: string): void {
 			watchFile(k, -1);
 		}
 		if (status) watchStatus(-1);
-		setViewing(viewing, null);
+		setViewing(viewing, []);
+		seen(viewing);
 	});
 }

@@ -18,7 +18,7 @@ const HOME = path.resolve(process.env.PI_DECK_HOME || path.join(os.homedir(), ".
 const SETTINGS_FILE = path.join(HOME, "desktop.json");
 const LOG = path.join(HOME, "pi-deck.log");
 
-type Status = { working: number; waiting: number; failed: number; sessions: { key: string; title: string; status: string }[] };
+type Status = { working: number; waiting: number; failed: number; done?: number; sessions: { key: string; title: string; status: string }[] };
 type Settings = { shortcut: string; openAtLogin: boolean };
 
 // Cmd+Option+Space is Finder search and Ctrl+Option+Space switches input sources on a Mac.
@@ -205,7 +205,7 @@ function refreshTray(): void {
 	const base = nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 });
 	const c = color();
 	tray.setImage(c ? withDot(base, c) : base);
-	const parts = [status.working && `${status.working} working`, status.waiting && `${status.waiting} need you`, status.failed && `${status.failed} failed`].filter(Boolean);
+	const parts = [status.working && `${status.working} working`, status.waiting && `${status.waiting} need you`, status.failed && `${status.failed} failed`, status.done && `${status.done} done`].filter(Boolean);
 	tray.setToolTip(parts.length ? `pi-deck: ${parts.join(", ")}` : "pi-deck");
 	const active = status.sessions.filter((s) => s.status !== "idle").slice(0, 8);
 	tray.setContextMenu(
@@ -215,7 +215,7 @@ function refreshTray(): void {
 			{ label: "Change shortcut…", click: () => void showSettings() },
 			{ type: "separator" },
 			...(active.length
-				? active.map((s) => ({ label: `${s.status === "waiting" ? "● " : s.status === "error" ? "✕ " : "… "}${s.title.slice(0, 48)}`, click: () => void showMain(s.key) }))
+				? active.map((s) => ({ label: `${s.status === "waiting" ? "● " : s.status === "error" ? "✕ " : s.status === "done" ? "✓ " : "… "}${s.title.slice(0, 48)}`, click: () => void showMain(s.key) }))
 				: [{ label: "No agent is working", enabled: false }]),
 			{ type: "separator" },
 			{ label: "Start at login", type: "checkbox", checked: settings.openAtLogin, click: (i) => setOpenAtLogin(i.checked) },

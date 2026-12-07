@@ -15,7 +15,7 @@ export interface DesktopSettings {
 }
 
 interface Bridge {
-	setStatus(s: { working: number; waiting: number; failed: number; sessions: { key: string; title: string; status: string }[] }): void;
+	setStatus(s: { working: number; waiting: number; failed: number; done: number; sessions: { key: string; title: string; status: string }[] }): void;
 	notify(n: DeckNotification): void;
 	settings(): Promise<DesktopSettings>;
 	setSettings(p: Partial<Pick<DesktopSettings, "shortcut" | "openAtLogin">>): Promise<DesktopSettings & { error?: string }>;
@@ -46,10 +46,11 @@ export function initDesktop(): void {
 				working: all.filter((x) => x.status === "thinking" || x.status === "tool").length,
 				waiting: all.filter((x) => x.status === "waiting").length,
 				failed: all.filter((x) => x.status === "error" && !x.archived).length,
+				done: all.filter((x) => x.done).length,
 				sessions: all
-					.filter((x) => x.status !== "idle")
+					.filter((x) => x.status !== "idle" || x.done)
 					.sort((a, b) => b.modified - a.modified)
-					.map((x) => ({ key: x.key, title: x.title, status: x.status })),
+					.map((x) => ({ key: x.key, title: x.title, status: x.done ? "done" : x.status })),
 			};
 			const sig = JSON.stringify(s);
 			if (sig !== last) desktop.setStatus(s);

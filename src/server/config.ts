@@ -80,6 +80,10 @@ export interface State {
 	sessionMeta: Record<string, SessionMeta>;
 	/** Worktrees pi-deck created, by folder. */
 	worktrees: Record<string, { repo: string; base: string; branch: string; created: number }>;
+	/** When someone last looked at a session, by key: a run that ended after it is "done". */
+	seen: Record<string, number>;
+	/** Runs that ended before pi-deck tracked this are not "done". */
+	seenSince: number;
 }
 
 export interface SessionMeta {
@@ -211,6 +215,8 @@ export function loadState(): State {
 		github: s.github,
 		sessionMeta: s.sessionMeta ?? {},
 		worktrees: s.worktrees ?? {},
+		seen: s.seen ?? {},
+		seenSince: s.seenSince ?? Date.now(),
 	};
 	return stateCache;
 }

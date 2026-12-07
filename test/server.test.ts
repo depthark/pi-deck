@@ -155,12 +155,29 @@ test("session names, pins and colors are kept by session id", async () => {
 });
 
 test("no notification for a session someone is looking at", async () => {
-	notify.setViewing(null, "deck:a");
-	notify.setViewing(null, "deck:a");
+	notify.setViewing([], ["deck:a"]);
+	notify.setViewing([], ["deck:a"]);
 	assert.equal(await notify.notify(cfg(), "done", "Done", "x", "deck:a"), null);
-	notify.setViewing("deck:a", null);
+	notify.setViewing(["deck:a"], []);
 	assert.equal(await notify.notify(cfg(), "done", "Done", "x", "deck:a"), null, "a second window still shows it");
-	notify.setViewing("deck:a", "deck:b");
+	notify.setViewing(["deck:a"], ["deck:b", "deck:c"]);
 	assert.ok(await notify.notify(cfg(), "done", "Done", "x", "deck:a"));
 	assert.equal(await notify.notify(cfg(), "waiting", "Approve?", "x", "deck:b"), null);
+	assert.equal(await notify.notify(cfg(), "waiting", "Approve?", "x", "deck:c"), null, "panels side by side are all on screen");
+	notify.setViewing(["deck:b", "deck:c"], []);
+});
+
+test("a finished run is done until someone looks, on any device", async () => {
+	const meta = await import("../src/server/meta.ts");
+	const st = config.loadState();
+	const base = { key: "file:done", id: "s-done", kind: "external", source: "pi", title: "Tests", cwd: "", modified: st.seenSince + 1000, messageCount: 2, status: "idle", followed: false, writable: false, archived: false, done: true } as const;
+	assert.equal(meta.decorate(base).done, true);
+	assert.equal(meta.decorate({ ...base, status: "thinking" }).done, false, "working is not done");
+	assert.equal(meta.decorate({ ...base, modified: st.seenSince - 1000 }).done, false, "runs from before tracking are not done");
+	notify.setViewing([], [base.key]);
+	assert.equal(meta.decorate(base).done, false, "on screen now");
+	notify.setViewing([base.key], []);
+	meta.markSeen([base.key], base.modified + 1);
+	assert.equal(meta.decorate(base).done, false, "seen after it finished");
+	assert.equal(meta.decorate({ ...base, modified: base.modified + 5000 }).done, true, "a later run is done again");
 });

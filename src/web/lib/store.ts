@@ -27,7 +27,31 @@ export interface SessionView {
 	error?: string;
 }
 
-export type Route = { name: "list" } | { name: "session"; key: string } | { name: "status" } | { name: "inbox" } | { name: "settings" } | { name: "quick" };
+export type Route = { name: "list" } | { name: "session"; key: string } | { name: "agents" } | { name: "status" } | { name: "inbox" } | { name: "settings" } | { name: "quick" };
+
+const PANELS_KEY = "pi-deck:panels";
+/** At most four sessions side by side. */
+export const MAX_PANELS = 4;
+
+function loadPanels(): string[] {
+	try {
+		const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "[]");
+		return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string").slice(0, MAX_PANELS) : [];
+	} catch {
+		return [];
+	}
+}
+
+/** Opens a session in a panel (the oldest one makes room), or closes it. Kept per device. */
+export function setPanels(next: string[]): void {
+	const panels = next.slice(-MAX_PANELS);
+	setState({ panels });
+	try {
+		localStorage.setItem(PANELS_KEY, JSON.stringify(panels));
+	} catch {
+		/* private mode: panels last until reload */
+	}
+}
 
 export interface AppState {
 	auth: "checking" | "paired" | "unpaired";
@@ -50,8 +74,8 @@ export interface AppState {
 	forges: Partial<Record<ForgeId, ForgeStatus>>;
 	/** Text another screen asks the composer of a session to add (a file path). */
 	insert?: { key: string; text: string; replace?: boolean };
-	/** Last change of each session this device has seen (lib/seen.ts). */
-	seen: Record<string, number>;
+	/** Sessions open side by side on the board (wide screens), oldest first. */
+	panels: string[];
 	toast?: { id: number; text: string; kind: "info" | "error"; action?: { label: string; run: () => void } };
 }
 
@@ -64,7 +88,7 @@ let state: AppState = {
 	sessionsLoaded: false,
 	recentCwds: [],
 	forges: {},
-	seen: {},
+	panels: loadPanels(),
 	workspace: "",
 	views: {},
 	notifications: [],

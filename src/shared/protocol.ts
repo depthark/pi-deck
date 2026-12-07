@@ -25,6 +25,12 @@ export interface SessionSummary {
 	/** Set by the user in pi-deck. */
 	pinned?: boolean;
 	color?: SessionColor;
+	/** Finished a run nobody has looked at since, on any device. Idle once someone opens it. */
+	done?: boolean;
+	/** The latest step in one line: the running tool, or the start of the last answer. */
+	activity?: string;
+	/** The first tool call waiting for Allow / Deny, so the board can answer it. */
+	ask?: { approvalId: string; tool: string; detail: string };
 }
 
 export const SESSION_COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
@@ -346,7 +352,7 @@ export type ClientEvent =
 	| { t: "watch"; keys: string[] }
 	| { t: "status"; on: boolean }
 	/** The session open in a visible window, or null: it gets no notifications while you look at it. */
-	| { t: "viewing"; key: string | null }
+	| { t: "viewing"; key?: string | null; keys?: string[] }
 	| { t: "ping" };
 
 export const LIMITS = {

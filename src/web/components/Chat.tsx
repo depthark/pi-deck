@@ -6,14 +6,13 @@ import { folder, toolSummary } from "../lib/format.ts";
 import { line, type Mood } from "../lib/persona.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { back, navigate } from "../lib/router.ts";
-import { markSeen } from "../lib/seen.ts";
 import { watch } from "../lib/socket.ts";
 import { setState, toast, useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
 import { ActivitySheet, useActivityCount, WorkingLine } from "./Activity.tsx";
 import { FilesSheet } from "./Files.tsx";
 import { BranchesSheet, ModelControls } from "./Branches.tsx";
-import { Activity, Back, Bell, BellOff, Branch, Folder, More, TerminalWindow } from "./Icons.tsx";
+import { Activity, Back, Bell, BellOff, Branch, Close, External, Folder, More, TerminalWindow } from "./Icons.tsx";
 import { TerminalPanel } from "./Terminal.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
@@ -55,7 +54,8 @@ function lastTool(items: ChatItem[]) {
 	return undefined;
 }
 
-export function Chat({ sessionKey }: { sessionKey: string }) {
+/** A full-screen chat, or with `pane` one of the board's panels: a smaller header with Open and Close. */
+export function Chat({ sessionKey, pane }: { sessionKey: string; pane?: { onClose: () => void } }) {
 	const summary = useStore((s) => s.sessions[sessionKey]);
 	const view = useStore((s) => s.views[sessionKey]);
 	const status = useStore((s) => s.status);
@@ -69,17 +69,14 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 	const activeCount = useActivityCount(sessionKey);
 	const [termOpen, setTermOpen] = useState(false);
 	const [filesOpen, setFilesOpen] = useState(false);
-
-	// Opening a session, and every change while it is open, counts as seen.
-	useEffect(() => {
-		if (summary?.modified) markSeen(sessionKey, summary.modified);
-	}, [sessionKey, summary?.modified]);
+	// In a panel the board keeps the page heading.
+	const Heading = pane ? "h2" : "h1";
 
 	useEffect(() => {
-		watch([sessionKey]);
+		const release = watch(sessionKey);
 		void loadSession(sessionKey);
 		if (!status) void loadStatus().catch(() => {});
-		return () => watch([]);
+		return release;
 	}, [sessionKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const items = view?.items ?? [];
@@ -118,19 +115,21 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 
 	return (
 		<div className="flex h-full min-w-0 flex-col">
-			<header className="safe-top flex-none border-b border-line bg-bg">
-				<div className="flex min-h-14 items-center gap-1 px-1.5 md:px-4">
-					<IconButton label="Back to sessions" onClick={back} className="md:hidden">
-						<Back size={22} />
-					</IconButton>
-					<Mascot mood={mood} size={30} />
+			<header className={`flex-none border-b border-line bg-bg ${pane ? "" : "safe-top"}`}>
+				<div className={`flex items-center gap-1 ${pane ? "min-h-12 px-2" : "min-h-14 px-1.5 md:px-4"}`}>
+					{!pane && (
+						<IconButton label="Back to sessions" onClick={back} className="md:hidden">
+							<Back size={22} />
+						</IconButton>
+					)}
+					<Mascot mood={mood} size={pane ? 24 : 30} />
 					<div className="ml-2 min-w-0 flex-1">
-						<h1 title={summary?.title} className="truncate text-[16px] font-semibold leading-tight">{summary?.title ?? "Session"}</h1>
+						<Heading title={summary?.title} className={`truncate font-semibold leading-tight ${pane ? "text-[14px]" : "text-[16px]"}`}>{summary?.title ?? "Session"}</Heading>
 						<p className="truncate font-mono text-[12px] text-muted" aria-live="polite">
 							{quips && busy ? quip : [summary?.source, summary?.cwd ? folder(summary.cwd) : "", model?.split("/").pop()].filter(Boolean).join(" · ")}
 						</p>
 					</div>
-					{ctx?.percent != null && (
+					{!pane && ctx?.percent != null && (
 						<div className="hidden flex-none items-center gap-2 pr-2 sm:flex" title={`Context ${Math.round(ctx.percent)}% of ${ctx.window.toLocaleString()} tokens`}>
 							<div className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken">
 								<div className={`h-full rounded-full ${ctx.percent > 85 ? "bg-warn" : "bg-brand"}`} style={{ width: `${Math.min(100, ctx.percent)}%` }} />
@@ -138,7 +137,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 							<span className="text-[12px] text-faint tabular-nums">{Math.round(ctx.percent)}%</span>
 						</div>
 					)}
-					{deck && (
+					{deck && !pane && (
 						<div className="hidden lg:block">
 							<ModelControls sessionKey={sessionKey} busy={busy} compact />
 						</div>
@@ -175,6 +174,16 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 						<IconButton label="More: name, pin, color, delete, model, branches, files, terminal" onClick={() => setMenu(true)}>
 							<More />
 						</IconButton>
+					)}
+					{pane && (
+						<>
+							<IconButton label="Open on its own" onClick={() => navigate({ name: "session", key: sessionKey })}>
+								<External size={18} />
+							</IconButton>
+							<IconButton label="Close this panel" onClick={pane.onClose}>
+								<Close size={18} />
+							</IconButton>
+						</>
 					)}
 				</div>
 			</header>
@@ -247,7 +256,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					busy={busy}
 					deck={deck}
 					status={<WorkingLine items={items} busy={busy} waiting={st === "waiting"} />}
-					footer={<RepoBar sessionKey={sessionKey} deck={deck} busy={busy} empty={!items.some((i) => i.kind === "user" || i.kind === "assistant")} model={model} />}
+					footer={pane ? undefined : <RepoBar sessionKey={sessionKey} deck={deck} busy={busy} empty={!items.some((i) => i.kind === "user" || i.kind === "assistant")} model={model} />}
 				/>
 			) : summary ? (
 				<div className="safe-bottom flex-none border-t border-line px-4 py-3">

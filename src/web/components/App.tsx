@@ -3,7 +3,8 @@ import { navigate } from "../lib/router.ts";
 import type { Route } from "../lib/store.ts";
 import { useStore } from "../lib/store.ts";
 import { Chat } from "./Chat.tsx";
-import { Chats, Gear, Inbox as InboxIcon, Pulse } from "./Icons.tsx";
+import { AgentList, Panels, useNeedsYou } from "./Board.tsx";
+import { Board, Chats, Gear, Inbox as InboxIcon, Pulse } from "./Icons.tsx";
 import { Pair } from "./Pair.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { Mascot } from "./Mascot.tsx";
@@ -18,13 +19,21 @@ const Status = lazy(() => import("./Status.tsx").then((m) => ({ default: m.Statu
 
 const TABS: { route: Route; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
 	{ route: { name: "list" }, label: "Sessions", icon: Chats },
+	{ route: { name: "agents" }, label: "Agents", icon: Board },
 	{ route: { name: "status" }, label: "Status", icon: Pulse },
 	{ route: { name: "inbox" }, label: "Inbox", icon: InboxIcon },
 	{ route: { name: "settings" }, label: "Settings", icon: Gear },
 ];
 
-function TabBar({ current }: { current: Route["name"] }) {
+/** Inbox: unread notifications; Agents: agents waiting for you or failed. */
+function useBadges(): Partial<Record<Route["name"], number>> {
 	const unread = useStore((s) => s.unread);
+	const needs = useNeedsYou();
+	return { inbox: unread, agents: needs };
+}
+
+function TabBar({ current }: { current: Route["name"] }) {
+	const badges = useBadges();
 	return (
 		<nav aria-label="Main" className="safe-bottom flex-none border-t border-line bg-bg md:hidden">
 			<ul className="flex">
@@ -35,8 +44,8 @@ function TabBar({ current }: { current: Route["name"] }) {
 							<button type="button" aria-current={on ? "page" : undefined} onClick={() => navigate(t.route, true)} className={`relative flex min-h-[52px] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${on ? "text-brand" : "text-faint"}`}>
 								<t.icon size={24} />
 								{t.label}
-								{t.route.name === "inbox" && unread > 0 && (
-									<span className="absolute top-1.5 left-1/2 ml-2 min-w-[18px] rounded-full bg-bad px-1 text-[11px] leading-[18px] text-white tabular-nums">{unread > 99 ? "99+" : unread}</span>
+								{!!badges[t.route.name] && (
+									<span className="absolute top-1.5 left-1/2 ml-2 min-w-[18px] rounded-full bg-bad px-1 text-[11px] leading-[18px] text-white tabular-nums">{badges[t.route.name]! > 99 ? "99+" : badges[t.route.name]}</span>
 								)}
 							</button>
 						</li>
@@ -48,16 +57,17 @@ function TabBar({ current }: { current: Route["name"] }) {
 }
 
 function SideNav({ current }: { current: Route["name"] }) {
-	const unread = useStore((s) => s.unread);
+	const badges = useBadges();
 	return (
 		<nav aria-label="Main" className="flex flex-none gap-1 border-t border-line p-2">
-			{TABS.slice(1).map((t) => {
-				const on = current === t.route.name;
+			{TABS.map((t) => {
+				// Sessions stays lit while a chat is open: the sidebar is still the session list.
+				const on = current === t.route.name || (t.route.name === "list" && current === "session");
 				return (
-					<button key={t.label} type="button" aria-current={on ? "page" : undefined} onClick={() => navigate(t.route)} className={`relative flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium ${on ? "bg-brand-soft text-brand" : "text-muted hover:bg-sunken"}`}>
-						<t.icon size={17} />
+					<button key={t.label} type="button" aria-current={on ? "page" : undefined} onClick={() => navigate(t.route)} className={`relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium ${on ? "bg-brand-soft text-brand" : "text-muted hover:bg-sunken"}`}>
+						<t.icon size={18} />
 						{t.label}
-						{t.route.name === "inbox" && unread > 0 && <span className="rounded-full bg-bad px-1.5 text-[11px] leading-[16px] text-white tabular-nums">{unread}</span>}
+						{!!badges[t.route.name] && <span className="absolute top-0.5 left-1/2 ml-1.5 min-w-4 rounded-full bg-bad px-1 text-[10px] leading-4 text-white tabular-nums">{badges[t.route.name]}</span>}
 					</button>
 				);
 			})}
@@ -82,6 +92,8 @@ function Main({ route }: { route: Route }) {
 	switch (route.name) {
 		case "session":
 			return <Chat key={route.key} sessionKey={route.key} />;
+		case "agents":
+			return <Panels />;
 		case "status":
 			return <Page title="Status"><Status /></Page>;
 		case "inbox":
@@ -122,6 +134,7 @@ export function App() {
 	if (route.name === "quick") return <QuickPrompt />;
 
 	const inChat = route.name === "session";
+	const sideOnPhone = route.name === "list" || route.name === "agents";
 	return (
 		<div className="flex h-full flex-col">
 			{conn === "closed" && (
@@ -131,15 +144,14 @@ export function App() {
 			)}
 			<div className="flex min-h-0 flex-1">
 				{/* Wide screens: sidebar with sessions + main pane. Phones: one screen at a time. */}
-				<aside className={`h-full w-full flex-col border-line bg-bg md:flex md:w-[300px] md:flex-none md:border-r lg:w-[320px] ${route.name === "list" ? "flex" : "hidden"}`}>
-					<div className="min-h-0 flex-1">
-						<SessionList activeKey={inChat ? route.key : undefined} />
-					</div>
+				{/* On Agents the sidebar holds the agents' cards and the main pane their panels. */}
+				<aside className={`h-full w-full flex-col border-line bg-bg md:flex md:w-[300px] md:flex-none md:border-r lg:w-[320px] ${sideOnPhone ? "flex" : "hidden"}`}>
+					<div className="min-h-0 flex-1">{route.name === "agents" ? <AgentList /> : <SessionList activeKey={inChat ? route.key : undefined} />}</div>
 					<div className="hidden md:block">
 						<SideNav current={route.name} />
 					</div>
 				</aside>
-				<main className={`min-w-0 flex-1 bg-bg ${route.name === "list" ? "hidden md:block" : "block"}`}>
+				<main className={`min-w-0 flex-1 bg-bg ${sideOnPhone ? "hidden md:block" : "block"}`}>
 					<Boundary resetKey={JSON.stringify(route)}>
 						<Main route={route} />
 					</Boundary>

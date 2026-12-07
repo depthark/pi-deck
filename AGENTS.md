@@ -13,6 +13,7 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | Path | What |
 |---|---|
 | `src/shared/protocol.ts` | Every type that crosses the wire (REST bodies, WebSocket events). Change here first. |
+| `src/shared/steps.ts` | Text helpers both sides use: a tool call in one line, the first line of an answer (the board's "last step"). |
 | `src/server/cli.ts` | Entry: starts the server, or talks to a running one (`notify`, `pair`, `remote`, `service`, `doctor`). |
 | `src/server/http.ts` | Routes, static files, WebSocket, security headers. All request checks happen here. |
 | `src/server/auth.ts` | Pairing codes, device tokens, Host / Tailscale / Origin checks. |
@@ -25,6 +26,7 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | `src/server/gitlab.ts` | GitLab on `forge.ts`: projects, namespaces, project creation (no client secret). |
 | `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
 | `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
+| Agent states | `SessionSummary` carries `done` (decorated in `meta.ts`: a finished run after `state.seen[key]`, and nobody viewing), `activity` (hub: tool start / answer end; watcher: last assistant message) and `ask` (first pending approval). Opening or leaving a session marks it seen (`http.ts` on the client's `viewing` keys: a chat, or the board's panels). The web app's words and marks are in `components/AgentState.tsx`; `Board.tsx` is the Agents tab (cards in the sidebar, up to four `Chat` panels with `pane`). Several views may watch a session: `socket.watch(key)` is counted and returns its release. |
 | `src/server/trash.ts` | Deleting a session: moves the file to `~/.pi-deck/trash`, restores it (Undo), empties after 30 days. Only pi-deck and default pi sessions; refuses working, recently changed terminal and other programs' sessions. |
 | `src/server/processes.ts` | Programs a finished tool call left running: process-table sampling while tools run, orphans named by the command, Stop (tracked pids only). |
 | `src/server/usage.ts` | Usage across all pi session files (incremental reads, answers counted once by entry id and time) plus the energy ledger `energy.jsonl`. |

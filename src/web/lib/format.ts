@@ -30,11 +30,4 @@ export const cost = (usd: number) => (usd <= 0 ? "" : usd < 0.01 ? "<$0.01" : `$
 /** Last path segment, for showing a working folder compactly. */
 export const folder = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
-/** One line describing a tool call, e.g. "npm test" for bash or the path for read/edit. */
-export function toolSummary(name: string, args: unknown): string {
-	const a = (args ?? {}) as Record<string, unknown>;
-	const pick = a.command ?? a.path ?? a.file_path ?? a.pattern ?? a.query ?? a.url ?? a.code;
-	if (typeof pick === "string") return pick.replace(/\s+/g, " ").slice(0, 160);
-	const first = Object.values(a).find((v) => typeof v === "string") as string | undefined;
-	return first ? first.replace(/\s+/g, " ").slice(0, 160) : name;
-}
+export { toolSummary } from "../../shared/steps.ts";

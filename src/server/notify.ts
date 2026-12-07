@@ -48,15 +48,18 @@ function persist(): void {
 // already sees them in the conversation.
 const viewers = new Map<string, number>();
 
-export function setViewing(from: string | null, to: string | null): void {
-	if (from === to) return;
-	if (from) {
-		const n = (viewers.get(from) ?? 1) - 1;
-		if (n > 0) viewers.set(from, n);
-		else viewers.delete(from);
+/** One client's sessions on screen changed from `from` to `to` (a chat, or the board's panels). */
+export function setViewing(from: string[], to: string[]): void {
+	for (const k of from) {
+		if (to.includes(k)) continue;
+		const n = (viewers.get(k) ?? 1) - 1;
+		if (n > 0) viewers.set(k, n);
+		else viewers.delete(k);
 	}
-	if (to) viewers.set(to, (viewers.get(to) ?? 0) + 1);
+	for (const k of to) if (!from.includes(k)) viewers.set(k, (viewers.get(k) ?? 0) + 1);
 }
+
+export const isViewed = (key: string) => viewers.has(key);
 
 export async function notify(config: Config, kind: NotificationKind, title: string, body: string, sessionKey?: string, approvalId?: string): Promise<DeckNotification | null> {
 	if (!settings(config).notify[kind]) return null;

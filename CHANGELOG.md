@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- **Agents.** A new tab with every active session as a card that says what its agent does:
+  Needs you, Failed, Working, Done or Idle, with the step it is on (the running command, or the
+  start of its answer). Allow / Deny right on the card. Needs you and Failed come first; the tab
+  shows how many wait for you.
+- **Panels.** On a computer or tablet, a card opens as a live chat in the main area: up to four
+  side by side, each with its own composer, files, terminal and menu. They stay open per device.
+- **Done.** A run that finished is Done until you open that session, on any of your devices
+  (pi-deck keeps track of what you looked at). The session list shows it with a check mark
+  instead of the old per-device dot, and the desktop tray counts it.
+- Sessions you look at in panels count as on screen: no push for them, as for an open chat.
+
 ## 0.4.2
 
 - Delete sessions: ⋯ → Delete session, in the list or in the chat header. The session goes to

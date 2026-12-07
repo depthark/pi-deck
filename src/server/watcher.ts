@@ -12,6 +12,7 @@ import { isDeckSession, isLive, keyForPath, liveSummaries } from "./hub.ts";
 import { decorate } from "./meta.ts";
 import { notify } from "./notify.ts";
 import { settingsFor } from "./pi.ts";
+import { firstLine, toolSummary } from "../shared/steps.ts";
 import { ItemList, textOf, titleOf } from "./wire.ts";
 
 const SCAN_MS = 4000;
@@ -39,6 +40,7 @@ interface FileInfo {
 	rest: string;
 	lastRole?: string;
 	lastStop?: string;
+	activity?: string;
 	/** Built only while someone watches the session. */
 	list?: ItemList;
 	/** Entries of the file, for rebuilding the active branch on open. */
@@ -180,6 +182,10 @@ function ingest(f: FileInfo, e: any, live: boolean): void {
 	if (m.role === "assistant") {
 		f.messages++;
 		f.model = m.provider && m.model ? `${m.provider}/${m.model}` : m.model;
+		const call = Array.isArray(m.content) ? m.content.findLast((c: any) => c?.type === "toolCall") : undefined;
+		const said = firstLine(textOf(m.content));
+		if (call) f.activity = `${call.name}: ${toolSummary(call.name, call.arguments)}`;
+		else if (said) f.activity = said;
 		f.lastStop = m.stopReason;
 	}
 	if (f.list) {
@@ -227,6 +233,8 @@ function summarize(f: FileInfo): SessionSummary {
 		followed: loadState().followed.includes(f.key),
 		writable: deck || !!f.source.relay,
 		archived,
+		done: f.lastRole === "assistant" && f.lastStop === "stop",
+		activity: f.activity,
 	});
 }
 

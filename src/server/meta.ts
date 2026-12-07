@@ -3,12 +3,27 @@
 import type { SessionColor, SessionSummary } from "../shared/protocol.ts";
 import { SESSION_COLORS } from "../shared/protocol.ts";
 import { loadState, type SessionMeta, saveState } from "./config.ts";
+import { isViewed } from "./notify.ts";
 
-/** The summary with the user's name, pin and color applied. */
+/** The summary with the user's name, pin and color applied, and `done` when a finished run (the
+ *  caller sets done: true for one) ended after anyone last looked and nobody looks now. */
 export function decorate(s: SessionSummary): SessionSummary {
-	const m = loadState().sessionMeta[s.id];
-	if (!m) return s;
-	return { ...s, title: m.title ?? s.title, pinned: m.pinned, color: m.color };
+	const st = loadState();
+	const m = st.sessionMeta[s.id];
+	const done = !!s.done && s.status === "idle" && !isViewed(s.key) && s.modified > Math.max(st.seen[s.key] ?? 0, st.seenSince);
+	if (!m) return { ...s, done };
+	return { ...s, done, title: m.title ?? s.title, pinned: m.pinned, color: m.color };
+}
+
+/** Someone looked at these sessions now. */
+export function markSeen(keys: string[], now = Date.now()): void {
+	if (!keys.length) return;
+	const st = loadState();
+	for (const k of keys) st.seen[k] = now;
+	// Keep the newest 2000.
+	const all = Object.entries(st.seen);
+	if (all.length > 2000) st.seen = Object.fromEntries(all.sort((a, b) => b[1] - a[1]).slice(0, 2000));
+	saveState();
 }
 
 /** Changes what is given: an empty title goes back to the automatic one, color null removes it. */

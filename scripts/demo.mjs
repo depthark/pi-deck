@@ -187,6 +187,9 @@ fs.writeFileSync(
 		deckSessions: [dark.file, flaky.file, profile.file],
 		recentCwds: [APP, WORKSPACE],
 		sessionMeta: { [dark.sid]: { pinned: true, color: "blue" }, [flaky.sid]: { color: "orange" } },
+		// The dark mode run finished unseen (Done on the board); the flaky test was looked at (Idle).
+		seenSince: Date.now() - 2 * 3600_000,
+		seen: { ["s" + crypto.createHash("sha1").update(path.resolve(flaky.file).toLowerCase()).digest("hex").slice(0, 16)]: Date.now() },
 	}),
 );
 void notes;

@@ -14,6 +14,7 @@ import { decorate } from "./meta.ts";
 import * as processes from "./processes.ts";
 import { notify } from "./notify.ts";
 import { modelRuntime, resourceLoader, settingsFor } from "./pi.ts";
+import { firstLine, toolSummary } from "../shared/steps.ts";
 import { clip, DENIED, ItemList, mediaOf, textOf, titleOf } from "./wire.ts";
 
 export const keyForPath = (p: string) => "s" + crypto.createHash("sha1").update(path.resolve(p).toLowerCase()).digest("hex").slice(0, 16);
@@ -38,6 +39,8 @@ interface Live {
 	path: string;
 	created: number;
 	approvals: Map<string, Pending<Approval>>;
+	/** The latest step in one line, for the board. */
+	activity?: string;
 	dialogs: Map<string, Pending<Dialog>>;
 	unsubscribe: () => void;
 	lastActive: number;
@@ -259,8 +262,20 @@ function state(l: Live): SessionState {
 	return { key: l.key, status: l.status, model: m ? `${m.provider}/${m.id}` : undefined, thinking, context, totals, queued: l.session.pendingMessageCount };
 }
 
+/** The start of the last answer, for a session opened from its file. */
+function lastSaid(items: ChatItem[]): string | undefined {
+	for (let i = items.length - 1; i >= 0; i--) {
+		const it = items[i]!;
+		if (it.kind !== "assistant") continue;
+		const text = firstLine(it.blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n"));
+		if (text) return text;
+	}
+	return undefined;
+}
+
 export function summary(l: Live): SessionSummary {
 	const m = l.session.model;
+	const ask = l.approvals.values().next().value?.data;
 	return decorate({
 		key: l.key,
 		id: l.session.sessionId,
@@ -276,6 +291,9 @@ export function summary(l: Live): SessionSummary {
 		followed: true,
 		writable: true,
 		archived: false,
+		done: l.status === "idle" && l.list.items.some((i) => i.kind === "assistant"),
+		activity: l.activity ?? lastSaid(l.list.items),
+		ask: ask && { approvalId: ask.id, tool: ask.tool, detail: toolSummary(ask.tool, ask.args) },
 	});
 }
 
@@ -410,6 +428,8 @@ function handle(l: Live, ev: any): void {
 				}
 				emitItems(l, items);
 				l.current = undefined;
+				const said = firstLine(textOf(m.content));
+				if (said) l.activity = said;
 			} else if (m.role === "toolResult") {
 				emitItems(l, l.list.apply(m, m.toolCallId));
 			}
@@ -432,6 +452,7 @@ function handle(l: Live, ev: any): void {
 				ts: prev?.ts ?? Date.now(),
 			};
 			emit({ t: "item", key: l.key, item: l.list.upsert(item) });
+			l.activity = `${ev.toolName}: ${toolSummary(ev.toolName, item.args)}`;
 			if (l.status !== "waiting") setStatus(l, "tool");
 			break;
 		}
@@ -702,6 +723,7 @@ function askApproval(l: Live, tool: string, args: unknown, signal?: AbortSignal)
 		signal?.addEventListener("abort", () => resolveApproval(approval.id, false), { once: true });
 		emit({ t: "approval", approval });
 		setStatus(l, "waiting");
+		emit({ t: "session", summary: summary(l) });
 		const preview = tool === "bash" ? String((args as any)?.command ?? "") : String((args as any)?.path ?? (args as any)?.file_path ?? "");
 		void notify(config, "waiting", `Approve ${tool}?`, `${summary(l).title}: ${preview}`, l.key, approval.id);
 	});
@@ -716,6 +738,7 @@ export function resolveApproval(id: string, allow: boolean): boolean {
 	p.resolve(allow);
 	emit({ t: "approval_done", id, sessionKey: l.key });
 	if (!l.approvals.size && !l.dialogs.size) setStatus(l, l.session.isIdle ? "idle" : "tool");
+	emit({ t: "session", summary: summary(l) });
 	return true;
 }
 

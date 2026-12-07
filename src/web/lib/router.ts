@@ -5,6 +5,7 @@ import { getState, type Route, setState } from "./store.ts";
 export function parse(pathname: string): Route {
 	const m = /^\/s\/([A-Za-z0-9_-]+)$/.exec(pathname);
 	if (m) return { name: "session", key: m[1]! };
+	if (pathname === "/agents") return { name: "agents" };
 	if (pathname === "/status") return { name: "status" };
 	if (pathname === "/inbox") return { name: "inbox" };
 	if (pathname === "/settings") return { name: "settings" };

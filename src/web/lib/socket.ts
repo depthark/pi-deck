@@ -9,6 +9,7 @@ import { appendDelta, getState, setState, subscribe, updateView, upsertItem } fr
 let ws: WebSocket | undefined;
 let retry = 0;
 let watched: string[] = [];
+const watchers = new Map<string, number>();
 let statusOn = false;
 let timer: number | undefined;
 let everOpened = false;
@@ -17,7 +18,21 @@ function sendNow(e: ClientEvent): void {
 	if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(e));
 }
 
-export function watch(keys: string[]): void {
+/** A view that shows a session's events (a chat, a panel) holds it while mounted; returns the release. */
+export function watch(key: string): () => void {
+	watchers.set(key, (watchers.get(key) ?? 0) + 1);
+	syncWatch();
+	return () => {
+		const n = (watchers.get(key) ?? 1) - 1;
+		if (n > 0) watchers.set(key, n);
+		else watchers.delete(key);
+		syncWatch();
+	};
+}
+
+function syncWatch(): void {
+	const keys = [...watchers.keys()];
+	if (keys.join() === watched.join()) return;
 	watched = keys;
 	sendNow({ t: "watch", keys });
 }
@@ -27,14 +42,16 @@ export function watchStatus(on: boolean): void {
 	sendNow({ t: "status", on });
 }
 
-// The session on screen, so the server sends no notification for what you are looking at.
-let viewing: string | null = null;
+// The sessions on screen, so the server sends no notification for what you are looking at and
+// marks them seen. A chat, or the board's panels on a wide screen.
+let viewing = "";
 function syncViewing(force = false): void {
-	const r = getState().route;
-	const next = r.name === "session" && document.visibilityState === "visible" ? r.key : null;
-	if (next === viewing && !force) return;
-	viewing = next;
-	sendNow({ t: "viewing", key: next });
+	const { route, panels } = getState();
+	const visible = document.visibilityState === "visible";
+	const keys = !visible ? [] : route.name === "session" ? [route.key] : route.name === "agents" && matchMedia("(min-width: 768px)").matches ? panels : [];
+	if (keys.join() === viewing && !force) return;
+	viewing = keys.join();
+	sendNow({ t: "viewing", keys });
 }
 subscribe(() => syncViewing());
 document.addEventListener("visibilitychange", () => syncViewing());
