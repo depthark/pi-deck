@@ -104,6 +104,28 @@ export async function setSessionMeta(key: string, patch: { title?: string; pinne
 	setState((s) => ({ sessions: { ...s.sessions, [key]: r.summary } }));
 }
 
+/** Moves a session to the trash, leaves it if it is open, and offers Undo. */
+export async function deleteSession(key: string): Promise<void> {
+	const r = await api.del<{ trashId: string }>(`/api/sessions/${key}`);
+	setState((s) => {
+		const { [key]: _, ...rest } = s.sessions;
+		return { sessions: rest };
+	});
+	const st = getState().route;
+	if (st.name === "session" && st.key === key) navigate({ name: "list" }, true);
+	toast("Session deleted.", "info", {
+		label: "Undo",
+		run: () =>
+			void api
+				.post<{ key: string }>(`/api/trash/${r.trashId}/restore`)
+				.then(() => {
+					setState({ toast: undefined });
+					return loadSessions();
+				})
+				.catch((e: Error) => toast(e.message, "error")),
+	});
+}
+
 export async function resumeSession(key: string): Promise<void> {
 	try {
 		const r = await api.post<{ key: string }>(`/api/sessions/${key}/resume`);

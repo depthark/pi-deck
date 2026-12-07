@@ -25,6 +25,7 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | `src/server/gitlab.ts` | GitLab on `forge.ts`: projects, namespaces, project creation (no client secret). |
 | `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
 | `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
+| `src/server/trash.ts` | Deleting a session: moves the file to `~/.pi-deck/trash`, restores it (Undo), empties after 30 days. Only pi-deck and default pi sessions; refuses working, recently changed terminal and other programs' sessions. |
 | `src/server/processes.ts` | Programs a finished tool call left running: process-table sampling while tools run, orphans named by the command, Stop (tracked pids only). |
 | `src/server/usage.ts` | Usage across all pi session files (incremental reads, answers counted once by entry id and time) plus the energy ledger `energy.jsonl`. |
 | `src/server/files.ts` | The session folder's files: project index for `@`, listings, read (text, image, binary), save with an mtime check; `inside()` keeps every path in the folder. |

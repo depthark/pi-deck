@@ -172,7 +172,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 						</div>
 					)}
 					{summary && (
-						<IconButton label="More: name, pin, color, model, branches, files, terminal" onClick={() => setMenu(true)}>
+						<IconButton label="More: name, pin, color, delete, model, branches, files, terminal" onClick={() => setMenu(true)}>
 							<More />
 						</IconButton>
 					)}

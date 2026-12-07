@@ -1,10 +1,10 @@
-// Name, pin and color of a session: from the ⋯ button in the list and in the chat header.
+// Name, pin, color and delete of a session: from the ⋯ button in the list and in the chat header.
 import { type ReactNode, useState } from "react";
 import type { SessionColor, SessionSummary } from "../../shared/protocol.ts";
 import { SESSION_COLORS } from "../../shared/protocol.ts";
-import { setSessionMeta } from "../lib/actions.ts";
+import { deleteSession, setSessionMeta } from "../lib/actions.ts";
 import { toast } from "../lib/store.ts";
-import { Check, Pin } from "./Icons.tsx";
+import { Check, Pin, Trash } from "./Icons.tsx";
 import { Button, Sheet } from "./ui.tsx";
 
 const COLOR_NAME: Record<SessionColor, string> = { red: "Red", orange: "Orange", yellow: "Yellow", green: "Green", blue: "Blue", purple: "Purple" };
@@ -95,6 +95,26 @@ export function SessionMenu({ s, onClose, actions = [], rowActions, extra }: { s
 						))}
 					</div>
 				</fieldset>
+
+				{s.kind === "deck" || s.source === "pi" ? (
+					<div className="border-t border-line pt-4">
+						<Button
+							small
+							kind="danger"
+							disabled={busy}
+							onClick={() => {
+								setBusy(true);
+								deleteSession(s.key).then(onClose, (e: Error) => (toast(e.message, "error"), setBusy(false)));
+							}}
+						>
+							<Trash size={16} />
+							Delete session
+						</Button>
+						<p className="mt-1.5 text-[13px] text-muted">It stays in the trash for 30 days; Undo brings it back.</p>
+					</div>
+				) : (
+					<p className="border-t border-line pt-4 text-[13px] text-muted">This session belongs to {s.source}; delete it there.</p>
+				)}
 			</div>
 		</Sheet>
 	);

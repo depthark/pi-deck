@@ -25,7 +25,7 @@ interface Bridge {
 	on(event: "open-session", cb: (key: string) => void): void;
 	on(event: "approval", cb: (id: string, allow: boolean) => void): void;
 	on(event: "reply", cb: (key: string, text: string) => void): void;
-	on(event: "quick-shown", cb: () => void): void;
+	on(event: "quick-shown" | "open-settings", cb: () => void): void;
 }
 
 export const desktop: Bridge | undefined = (window as unknown as { piDeckDesktop?: Bridge }).piDeckDesktop;
@@ -57,6 +57,7 @@ export function initDesktop(): void {
 		}, 300);
 	});
 	desktop.on("open-session", (key) => navigate({ name: "session", key }));
+	desktop.on("open-settings", () => navigate({ name: "settings" }));
 	desktop.on("approval", (id, allow) => void answerApproval(id, allow));
 	desktop.on("reply", (key, text) => void sendPrompt(key, text, []));
 }

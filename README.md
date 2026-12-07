@@ -78,7 +78,8 @@ MCP servers and settings work exactly as they do in the terminal.
   or remove it from the bar under the chat.
 - **Every session in one list.** Sessions you start in pi-deck, sessions from `pi` in a terminal,
   and sessions of other programs that use pi (for example a chat bot) shown live as they run.
-  Pin, rename and color sessions (the ⋯ button in the list or in the chat header).
+  Pin, rename, color and delete sessions (the ⋯ button in the list or in the chat header). Deleted
+  sessions stay in the trash for 30 days; Undo brings one back.
 - **Notifications.** Push to your phone and a short sound when a run finishes, fails or needs you,
   plus `pi-deck notify` for your own scripts. Nothing is sent for a session you have open in a
   visible window.

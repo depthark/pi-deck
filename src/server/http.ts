@@ -35,6 +35,7 @@ import { piOverview } from "./pi.ts";
 import { getImage } from "./wire.ts";
 import { fileInfo, fileSnapshot, fileSummary, listSessions, relayPrompt, relaySources, setFollowed, watchFile } from "./watcher.ts";
 import { ForgeError } from "./forge.ts";
+import { emptyOld, restoreSession, TrashError, trashSession } from "./trash.ts";
 import * as git from "./git.ts";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
@@ -191,6 +192,19 @@ export function buildRoutes(config: Config, version: string): void {
 		const next = find()!;
 		emit({ t: "session", summary: next });
 		return { summary: next };
+	});
+
+	// Delete goes to the trash (30 days); the id it returns undoes it.
+	route("DELETE", "/api/sessions/:key", ({ params }) => {
+		try {
+			return { trashId: trashSession(params[0]!) };
+		} catch (e) {
+			throw asHttp(e);
+		}
+	});
+	route("POST", "/api/trash/:id/restore", async ({ params }) => {
+		if (!/^[0-9a-f]{16}$/.test(params[0]!)) throw new HttpError(404, "That session is no longer in the trash.");
+		return { key: await restoreSession(params[0]!).catch((e) => Promise.reject(asHttp(e))) };
 	});
 
 	route("GET", "/api/sessions/:key", ({ params }) => {
@@ -673,7 +687,7 @@ async function targetFolder(t: SessionTarget): Promise<string> {
 	return dir;
 }
 
-const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError || e instanceof files.FileError ? new HttpError(e.status, e.message) : e);
+const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError || e instanceof files.FileError || e instanceof TrashError ? new HttpError(e.status, e.message) : e);
 
 /** The address the browser used: http on loopback, https through tailscale serve. */
 function originOf(req: http.IncomingMessage): string {
@@ -817,6 +831,9 @@ function attachWebSocket(server: http.Server, config: Config, version: string): 
 		if (term) return termWss.handleUpgrade(req, socket, head, (ws) => terminal.attach(term[1]!, ws));
 		wss.handleUpgrade(req, socket, head, (ws) => connection(ws, device, version));
 	});
+
+	emptyOld();
+	setInterval(() => emptyOld(), 24 * 3600_000).unref();
 
 	// Heartbeat: drop clients that stopped answering (phone locked, network gone).
 	const alive = new WeakMap<WebSocket, boolean>();

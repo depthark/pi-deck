@@ -129,6 +129,12 @@ function guard(win: BrowserWindow): void {
 	});
 }
 
+/** Settings → Desktop, where the shortcut is recorded. */
+async function showSettings(): Promise<void> {
+	await showMain();
+	main?.webContents.send("open-settings");
+}
+
 async function showMain(sessionKey?: string): Promise<void> {
 	if (!main) {
 		main = new BrowserWindow({
@@ -206,6 +212,7 @@ function refreshTray(): void {
 		Menu.buildFromTemplate([
 			{ label: "Open pi-deck", click: () => void showMain() },
 			{ label: "Quick prompt", accelerator: settings.shortcut || undefined, click: toggleQuick },
+			{ label: "Change shortcut…", click: () => void showSettings() },
 			{ type: "separator" },
 			...(active.length
 				? active.map((s) => ({ label: `${s.status === "waiting" ? "● " : s.status === "error" ? "✕ " : "… "}${s.title.slice(0, 48)}`, click: () => void showMain(s.key) }))
@@ -375,7 +382,11 @@ else {
 		const taken = registerShortcut();
 		refreshTray();
 		if (!process.argv.includes("--hidden")) await showMain();
-		if (taken) new Notification({ title: "pi-deck", body: `${taken} Pick another one in Settings → Desktop.` }).show();
+		if (taken) {
+			const n = new Notification({ title: "pi-deck", body: `${taken} Click to pick another one.` });
+			n.on("click", () => void showSettings());
+			n.show();
+		}
 		void checkUpdates();
 		setInterval(() => void checkUpdates(), 6 * 3600_000).unref();
 	});

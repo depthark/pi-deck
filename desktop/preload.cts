@@ -12,8 +12,8 @@ contextBridge.exposeInMainWorld("piDeckDesktop", {
 	checkUpdates: () => ipcRenderer.invoke("check-updates"),
 	hideQuick: () => ipcRenderer.send("hide-quick"),
 	openMain: (key?: string) => ipcRenderer.send("open-main", key),
-	on: (event: "open-session" | "approval" | "reply" | "quick-shown", cb: (...args: unknown[]) => void) => {
-		const allowed = ["open-session", "approval", "reply", "quick-shown"];
+	on: (event: "open-session" | "open-settings" | "approval" | "reply" | "quick-shown", cb: (...args: unknown[]) => void) => {
+		const allowed = ["open-session", "open-settings", "approval", "reply", "quick-shown"];
 		if (!allowed.includes(event)) return;
 		ipcRenderer.on(event, (_e, ...args) => cb(...args));
 	},

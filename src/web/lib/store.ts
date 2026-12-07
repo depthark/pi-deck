@@ -52,7 +52,7 @@ export interface AppState {
 	insert?: { key: string; text: string; replace?: boolean };
 	/** Last change of each session this device has seen (lib/seen.ts). */
 	seen: Record<string, number>;
-	toast?: { id: number; text: string; kind: "info" | "error" };
+	toast?: { id: number; text: string; kind: "info" | "error"; action?: { label: string; run: () => void } };
 }
 
 let state: AppState = {
@@ -133,10 +133,14 @@ export function appendDelta(key: string, id: string, block: number, kind: "text"
 	});
 }
 
-export function toast(text: string, kind: "info" | "error" = "info"): void {
+/** A short message at the bottom; with an action (Undo) it stays longer. */
+export function toast(text: string, kind: "info" | "error" = "info", action?: { label: string; run: () => void }): void {
 	const id = Date.now();
-	setState({ toast: { id, text, kind } });
-	setTimeout(() => {
-		if (getState().toast?.id === id) setState({ toast: undefined });
-	}, kind === "error" ? 6000 : 3000);
+	setState({ toast: { id, text, kind, action } });
+	setTimeout(
+		() => {
+			if (getState().toast?.id === id) setState({ toast: undefined });
+		},
+		action ? 8000 : kind === "error" ? 6000 : 3000,
+	);
 }

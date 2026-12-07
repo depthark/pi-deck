@@ -51,7 +51,7 @@ const SessionRow = memo(function SessionRow({ s, active, onMenu, unseen }: { s: 
 			</a>
 			<button
 				type="button"
-				aria-label={`Name, pin and color: ${s.title}`}
+				aria-label={`Name, pin, color, delete: ${s.title}`}
 				onClick={() => onMenu(s.key)}
 				className="flex w-10 flex-none items-center justify-center rounded-xl text-faint hover:text-fg focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
 			>

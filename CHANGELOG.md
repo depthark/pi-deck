@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2
+
+- Delete sessions: ⋯ → Delete session, in the list or in the chat header. The session goes to
+  pi-deck's trash (`~/.pi-deck/trash`) and Undo brings it back with its name, pin and color; the
+  trash empties itself after 30 days. pi-deck and terminal pi sessions only: a session still
+  working, a terminal one changed in the last two minutes, and one another program owns (a Discord
+  bridge) are refused.
+- Desktop app: the tray has Change shortcut…, and the notice that the shortcut is taken opens
+  Settings → Desktop when clicked.
+- Website: phone screenshots keep their shape on narrow screens, and the browser bar takes the
+  page's color in light and dark.
+
 ## 0.4.1
 
 - Desktop app: it pairs itself again when its sign-in is no longer valid (the device was removed in

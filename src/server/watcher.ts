@@ -275,6 +275,18 @@ function matches(f: FileInfo, terms: string[]): boolean {
 
 export const fileInfo = (key: string) => files.get(key);
 
+/** Drops a file that was moved away, so it leaves the list now instead of at the next scan. */
+export function forget(key: string): void {
+	files.delete(key);
+	watched.delete(key);
+}
+
+/** Looks at the folders now, for a file that was just put back. */
+export async function rescan(): Promise<void> {
+	while (scanning) await new Promise((r) => setTimeout(r, 50));
+	await scan(false);
+}
+
 /** Full snapshot of a file-backed session, built from its active branch. */
 export function fileSnapshot(key: string): SessionSnapshot | undefined {
 	const f = files.get(key);

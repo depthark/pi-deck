@@ -101,3 +101,32 @@ test("usage sums tokens and cost from session files and energy from the ledger",
 	const r2 = await usage.report(7);
 	assert.equal(r2.totals.input, r.totals.input + 100);
 });
+
+test("deleting moves a session to the trash; Undo puts it back; old trash empties", async () => {
+	const watcher = await import("../src/server/watcher.ts");
+	const trash = await import("../src/server/trash.ts");
+	watcher.initWatcher({ ...loadConfig(), workspace: work });
+	const old = path.join(dir, "2026-01-02T00-00-00-000Z_old.jsonl");
+	const fresh = path.join(dir, "2026-01-03T00-00-00-000Z_fresh.jsonl");
+	for (const f of [old, fresh]) fs.writeFileSync(f, [{ type: "session", version: 3, id: path.basename(f), timestamp: iso(0), cwd: work }, user("u1", null, "Hello", 1), reply("a1", "u1", "Hi", 2)].map((l) => JSON.stringify(l)).join("\n") + "\n");
+	const hourAgo = new Date(Date.now() - 3600_000);
+	fs.utimesSync(old, hourAgo, hourAgo);
+	await watcher.rescan();
+	const key = hub.keyForPath(old);
+	assert.ok(watcher.fileInfo(key), "the watcher sees it");
+
+	assert.throws(() => trash.trashSession(hub.keyForPath(fresh)), /last two minutes/, "a terminal session in use is refused");
+	assert.throws(() => trash.trashSession("s0000000000000000"), /not found/);
+
+	const id = trash.trashSession(key);
+	assert.ok(!fs.existsSync(old), "the file left the sessions folder");
+	assert.equal(watcher.fileInfo(key), undefined);
+	assert.equal(await trash.restoreSession(id), key, "the same key comes back");
+	assert.ok(fs.existsSync(old));
+	assert.ok(watcher.fileInfo(key), "listed again");
+	await assert.rejects(trash.restoreSession(id), /no longer in the trash/);
+
+	const again = trash.trashSession(key);
+	trash.emptyOld(Date.now() + 31 * 24 * 3600_000);
+	await assert.rejects(trash.restoreSession(again), /no longer in the trash/, "emptied after 30 days");
+});

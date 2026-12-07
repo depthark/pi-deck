@@ -138,6 +138,11 @@ setInterval(() => {
 	for (const t of terms.values()) if (!t.clients.size && now - t.lastActive > IDLE_MS) kill(t.id, t.sessionKey);
 }, 600_000).unref();
 
+/** Closes the terminals of a session that goes away. */
+export function killFor(sessionKey: string): void {
+	for (const t of [...terms.values()]) if (t.sessionKey === sessionKey) kill(t.id, sessionKey);
+}
+
 export function killAll(): void {
 	for (const t of [...terms.values()]) kill(t.id, t.sessionKey);
 }

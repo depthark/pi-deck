@@ -217,6 +217,14 @@ export function discardEmpty(key: string): boolean {
 	return true;
 }
 
+/** Unloads a session before its file goes to the trash. Refuses while it works or asks something. */
+export function release(key: string): void {
+	const l = live.get(key);
+	if (!l) return;
+	if (!l.session.isIdle || l.approvals.size || l.dialogs.size) throw new Error("The agent is still working in this session; stop it first.");
+	dispose(key);
+}
+
 export function disposeAll(): void {
 	for (const k of [...live.keys()]) dispose(k);
 }
