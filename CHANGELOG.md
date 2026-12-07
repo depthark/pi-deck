@@ -1,12 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.3.4
 
+- Edit a sent message: Edit under it takes the conversation back to just before it and puts the
+  text in the composer. Nothing is lost: the later path stays as a branch.
+- Branch from a message: a new session with the conversation before it, the message ready to send.
+- Branches (in the ⋯ menu): every user message across the branches of a session; pick one to
+  continue on its branch.
+- Thinking level next to the model (in the header on wide screens, in the ⋯ menu on phones), only
+  for models that have levels.
+- Usage on the Status screen: tokens, cost, energy and sessions over 7, 30 or 90 days across every
+  pi session on the computer, tokens per day, and tables per model and per project. Session files are read
+  incrementally; an answer copied into a branched session counts once. Energy comes from a small
+  ledger pi-deck writes when an answer ends with a WattLlama power reading.
+- Model, thinking level and the session tree reopen a pi-deck session that was unloaded (after a
+  restart or 30 idle minutes), as sending a message does.
 - Header, composer and tab bar are solid: iOS rendered their blurred backgrounds soft, and they
   never overlap the content anyway.
 - Focus rings inside scrolling lists, sheets and code are drawn inside the element, so the edge of
   the list no longer cuts them off.
 - Compact buttons in the file viewer and the session menu (`Button small`).
+- A screen that fails to draw shows the error and a Reload button instead of a blank app; the tabs
+  and the session list keep working.
+- README shows the app: screenshots of the session list, chat, review, files, `@` mentions and usage.
 
 ## 0.3.3
 

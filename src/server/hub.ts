@@ -5,10 +5,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createAgentSession, SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
-import type { Approval, ChatItem, Dialog, SessionSnapshot, SessionState, SessionStatus, SessionSummary } from "../shared/protocol.ts";
+import type { Approval, ChatItem, Dialog, SessionSnapshot, SessionState, SessionStatus, SessionSummary, TreeNode } from "../shared/protocol.ts";
 import { emit } from "./bus.ts";
 import { type Config, loadState, saveState, settings } from "./config.ts";
 import { averagePower } from "./integrations.ts";
+import { recordEnergy } from "./usage.ts";
 import { decorate } from "./meta.ts";
 import * as processes from "./processes.ts";
 import { notify } from "./notify.ts";
@@ -29,6 +30,7 @@ interface Pending<T> {
 interface Live {
 	key: string;
 	session: AgentSession;
+	manager: SessionManager;
 	list: ItemList;
 	status: SessionStatus;
 	title: string;
@@ -135,12 +137,12 @@ async function start(manager: SessionManager, cwd: string, modelRef?: string): P
 
 	const file = path.resolve(session.sessionFile ?? manager.getSessionFile() ?? path.join(cwd, `${session.sessionId}.jsonl`));
 	const key = keyForPath(file);
-	const list = new ItemList(cwd);
-	for (const e of manager.getBranch()) if (e.type === "message") list.apply((e as any).message, e.id);
+	const list = branchItems(manager, cwd);
 
 	const l: Live = {
 		key,
 		session,
+		manager,
 		list,
 		status: "idle",
 		title: titleOf(session.sessionName, firstUserText(list.items)),
@@ -240,7 +242,13 @@ function state(l: Live): SessionState {
 		/* stats are best effort */
 	}
 	const m = l.session.model;
-	return { key: l.key, status: l.status, model: m ? `${m.provider}/${m.id}` : undefined, context, totals, queued: l.session.pendingMessageCount };
+	let thinking: SessionState["thinking"];
+	try {
+		thinking = { level: l.session.thinkingLevel, levels: l.session.getAvailableThinkingLevels() };
+	} catch {
+		/* a model without reasoning */
+	}
+	return { key: l.key, status: l.status, model: m ? `${m.provider}/${m.id}` : undefined, thinking, context, totals, queued: l.session.pendingMessageCount };
 }
 
 export function summary(l: Live): SessionSummary {
@@ -390,6 +398,7 @@ function handle(l: Live, ev: any): void {
 						wh: watts !== undefined ? Math.round(((watts * (end - cur.start)) / 3_600_000) * 100) / 100 : undefined,
 					};
 					if (a.error && a.error !== "Stopped.") l.runHadError = true;
+					if (a.stats.wh) recordEnergy(end, a.model, a.stats.wh);
 				}
 				emitItems(l, items);
 				l.current = undefined;
@@ -552,6 +561,111 @@ export async function setModel(key: string, modelRef: string): Promise<void> {
 	await l.session.setModel(m);
 	emit({ t: "state", state: state(l) });
 	emit({ t: "session", summary: summary(l) });
+}
+
+export async function setThinking(key: string, level: string): Promise<void> {
+	const l = live.get(key);
+	if (!l) throw new Error("Session is not open.");
+	const levels = l.session.getAvailableThinkingLevels() as string[];
+	if (!levels.includes(level)) throw new Error(`This model takes ${levels.join(", ") || "no thinking level"}.`);
+	l.session.setThinkingLevel(level as any);
+	emit({ t: "state", state: state(l) });
+}
+
+// ---------------------------------------------------------------- session tree
+
+/** The chat items of the branch the manager is on. */
+function branchItems(manager: SessionManager, cwd: string): ItemList {
+	const list = new ItemList(cwd);
+	for (const e of manager.getBranch()) if (e.type === "message") list.apply((e as any).message, e.id);
+	return list;
+}
+
+/** The n-th user message of the current branch: the chat's n-th user item. Items carry run ids,
+ *  not entry ids, while a run streams, so the client names a message by its position. */
+function userEntry(l: Live, index: number) {
+	const users = l.manager.getBranch().filter((e: any) => e.type === "message" && e.message.role === "user");
+	const e = Number.isInteger(index) ? users[index] : undefined;
+	if (!e) throw new Error("That message is not in this conversation any more.");
+	return e;
+}
+
+function idleLive(key: string): Live {
+	const l = live.get(key);
+	if (!l) throw new Error("Session is not open.");
+	if (!l.session.isIdle || l.approvals.size || l.dialogs.size) throw new Error("Wait until the agent has finished.");
+	return l;
+}
+
+/** Moves the conversation to `entryId` (same file; the old path stays as a branch) and reloads the chat. */
+async function navigate(l: Live, entryId: string): Promise<string | undefined> {
+	const r = await l.session.navigateTree(entryId);
+	if (r.cancelled) throw new Error("An extension cancelled it.");
+	l.list = branchItems(l.manager, l.cwd);
+	l.lastActive = Date.now();
+	emit({ t: "reset", key: l.key });
+	emit({ t: "state", state: state(l) });
+	emit({ t: "session", summary: summary(l) });
+	return r.editorText;
+}
+
+/** Back to just before the n-th user message; its text is returned for the composer. */
+export async function rewind(key: string, index: number): Promise<{ text: string }> {
+	const l = idleLive(key);
+	return { text: (await navigate(l, userEntry(l, index).id)) ?? "" };
+}
+
+/** A new session with the conversation up to just before the n-th user message. */
+export async function fork(key: string, index: number): Promise<{ key: string; text: string }> {
+	const l = idleLive(key);
+	const e = userEntry(l, index) as any;
+	const text = textOf(e.message.content);
+	if (!e.parentId) return { key: await createSession(l.cwd, l.session.model ? `${l.session.model.provider}/${l.session.model.id}` : undefined), text };
+	// A second manager on the same file: branching switches the manager it runs on to the new file,
+	// and the live session must stay where it is.
+	const file = SessionManager.open(l.path).createBranchedSession(e.parentId);
+	if (!file) throw new Error("This session is not saved to a file.");
+	return { key: await openSession(file), text };
+}
+
+/** The user messages of every branch, in conversation order, with how deep in the branching they
+ *  sit and whether they are on the current path. */
+export function tree(key: string): TreeNode[] {
+	const l = live.get(key);
+	if (!l) throw new Error("Session is not open.");
+	const onPath = new Set(l.manager.getBranch().map((e) => e.id));
+	const out: TreeNode[] = [];
+	const walk = (nodes: any[], depth: number) => {
+		for (const n of nodes) {
+			const e = n.entry;
+			const branching = nodes.length > 1 ? 1 : 0;
+			if (e.type === "message" && e.message.role === "user") {
+				out.push({ id: e.id, text: textOf(e.message.content).slice(0, 200), depth: depth + branching, current: onPath.has(e.id), ts: Date.parse(e.timestamp) || 0 });
+			}
+			if (out.length < 2000) walk(n.children, depth + branching);
+		}
+	};
+	walk(l.manager.getTree(), 0);
+	return out;
+}
+
+/** Switches to the branch through `entryId`, at its newest message. */
+export async function switchBranch(key: string, entryId: string): Promise<void> {
+	const l = idleLive(key);
+	let node: any = findNode(l.manager.getTree(), entryId);
+	if (!node) throw new Error("That message is not in this session.");
+	while (node.children.length) node = node.children.reduce((a: any, b: any) => (Date.parse(b.entry.timestamp) > Date.parse(a.entry.timestamp) ? b : a));
+	await navigate(l, node.entry.id);
+}
+
+function findNode(nodes: any[], id: string): any {
+	const stack = [...nodes];
+	while (stack.length) {
+		const n = stack.pop();
+		if (n.entry.id === id) return n;
+		stack.push(...n.children);
+	}
+	return undefined;
 }
 
 export function commandsFor(key: string) {

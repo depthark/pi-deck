@@ -106,7 +106,7 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 	const insert = useStore((s) => s.insert);
 	useEffect(() => {
 		if (!insert || insert.key !== sessionKey) return;
-		setText((cur) => (cur && !/\s$/.test(cur) ? `${cur} ${insert.text} ` : `${cur}${insert.text} `));
+		setText((cur) => (insert.replace ? insert.text : cur && !/\s$/.test(cur) ? `${cur} ${insert.text} ` : `${cur}${insert.text} `));
 		setState({ insert: undefined });
 		area.current?.focus();
 	}, [insert, sessionKey]);

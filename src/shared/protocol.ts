@@ -96,6 +96,8 @@ export interface SessionState {
 	key: string;
 	status: SessionStatus;
 	model?: string;
+	/** Reasoning effort of the model, when it has levels to pick from. */
+	thinking?: { level: string; levels: string[] };
 	context?: { tokens: number | null; window: number; percent: number | null };
 	totals?: { input: number; output: number; cost: number };
 	queued: number;
@@ -210,6 +212,37 @@ export interface ReviewFile {
 	staged: ReviewHunk[];
 	unstaged: ReviewHunk[];
 	binary?: boolean;
+}
+
+/** A user message in the session tree. `depth` grows at every branch point. */
+export interface TreeNode {
+	id: string;
+	text: string;
+	depth: number;
+	/** On the branch the conversation is on now. */
+	current: boolean;
+	ts: number;
+}
+
+/** Tokens, cost and energy, summed. */
+export interface UsageTotals {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+	/** Watt-hours of answers pi-deck ran while the power reading was available. */
+	wh: number;
+	messages: number;
+}
+
+export interface UsageReport {
+	days: (UsageTotals & { day: string })[];
+	models: (UsageTotals & { model: string })[];
+	/** By the session's working folder (energy is not in here: the ledger has no folder). */
+	projects: (UsageTotals & { project: string; dir: string })[];
+	totals: UsageTotals;
+	sessions: number;
 }
 
 /** An entry of a folder listing. */

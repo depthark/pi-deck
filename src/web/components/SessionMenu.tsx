@@ -12,7 +12,7 @@ const COLOR_NAME: Record<SessionColor, string> = { red: "Red", orange: "Orange",
 /** The session's color as a CSS value, for dots and bars. */
 export const colorVar = (c: SessionColor) => `var(--tag-${c})`;
 
-export function SessionMenu({ s, onClose, actions = [] }: { s: SessionSummary; onClose: () => void; actions?: { label: string; icon: ReactNode; onClick: () => void }[] }) {
+export function SessionMenu({ s, onClose, actions = [], rowActions, extra }: { s: SessionSummary; onClose: () => void; actions?: { label: string; icon: ReactNode; onClick: () => void }[]; rowActions?: ReactNode; extra?: ReactNode }) {
 	const [title, setTitle] = useState(s.title);
 	const [busy, setBusy] = useState(false);
 
@@ -59,10 +59,14 @@ export function SessionMenu({ s, onClose, actions = [] }: { s: SessionSummary; o
 					<p className="text-[13px] text-muted">Leave it empty to name the session after its first message again.</p>
 				</form>
 
-				<Button small onClick={() => void save({ pinned: !s.pinned })} disabled={busy} className="self-start">
-					<Pin size={16} />
-					{s.pinned ? "Unpin" : "Pin to the top"}
-				</Button>
+				<div className="flex flex-wrap gap-2">
+					<Button small onClick={() => void save({ pinned: !s.pinned })} disabled={busy}>
+						<Pin size={16} />
+						{s.pinned ? "Unpin" : "Pin to the top"}
+					</Button>
+					{rowActions}
+				</div>
+				{extra}
 
 				<fieldset className="flex flex-col gap-2">
 					<legend className="mb-1.5 text-[13px] font-medium text-muted">Color</legend>

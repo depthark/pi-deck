@@ -9,6 +9,7 @@ import { SessionList } from "./SessionList.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { QuickPrompt } from "./QuickPrompt.tsx";
 import { QuickSwitch } from "./QuickSwitch.tsx";
+import { Boundary } from "./ui.tsx";
 
 // Screens away from the chat load on first use: the first paint needs only the list and the chat.
 const Inbox = lazy(() => import("./Inbox.tsx").then((m) => ({ default: m.Inbox })));
@@ -139,7 +140,9 @@ export function App() {
 					</div>
 				</aside>
 				<main className={`min-w-0 flex-1 bg-bg ${route.name === "list" ? "hidden md:block" : "block"}`}>
-					<Main route={route} />
+					<Boundary resetKey={JSON.stringify(route)}>
+						<Main route={route} />
+					</Boundary>
 				</main>
 			</div>
 			{!inChat && <TabBar current={route.name} />}

@@ -26,6 +26,7 @@ import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./
 import { setMeta } from "./meta.ts";
 import { stop as stopProcess } from "./processes.ts";
 import * as files from "./files.ts";
+import * as usage from "./usage.ts";
 import * as review from "./review.ts";
 import * as terminal from "./terminal.ts";
 import { createWorktree, mergeWorktree, removeWorktree, worktreeOf } from "./worktrees.ts";
@@ -229,11 +230,56 @@ export function buildRoutes(config: Config, version: string): void {
 		return { ok: true };
 	});
 
+	// Session refusals (still working, a message that is gone) are conflicts, not crashes. A pi-deck
+	// session that was unloaded (restart, idle) is opened again first, as sending a message does.
+	const sessionOp = async <T>(key: string, f: () => T | Promise<T>): Promise<T> => {
+		if (!hub.isLive(key)) {
+			const info = fileInfo(key);
+			if (!info) throw new HttpError(404, "Session not found.");
+			if (!hub.isDeckSession(info.path)) throw new HttpError(409, "Take this session over in pi-deck first.");
+			await hub.openSession(info.path);
+		}
+		try {
+			return await f();
+		} catch (e) {
+			throw e instanceof HttpError ? e : new HttpError(409, (e as Error).message);
+		}
+	};
+
 	route("POST", "/api/sessions/:key/model", async ({ req, params }) => {
 		const b = await json(req);
-		await hub.setModel(params[0]!, str(b.model, 300, "model"));
+		const model = str(b.model, 300, "model");
+		await sessionOp(params[0]!, () => hub.setModel(params[0]!, model));
 		return { ok: true };
 	});
+
+	route("POST", "/api/sessions/:key/thinking", async ({ req, params }) => {
+		const level = str((await json(req)).level, 20, "level");
+		await sessionOp(params[0]!, () => hub.setThinking(params[0]!, level));
+		return { ok: true };
+	});
+
+	// ----- session tree: rewind, fork, branches (pi-deck sessions, idle only)
+	const msgIndex = (v: unknown) => {
+		if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 100_000) throw new HttpError(400, "A message number is required.");
+		return v;
+	};
+	route("POST", "/api/sessions/:key/rewind", async ({ req, params }) => {
+		const index = msgIndex((await json(req)).index);
+		return sessionOp(params[0]!, () => hub.rewind(params[0]!, index));
+	});
+	route("POST", "/api/sessions/:key/fork", async ({ req, params }) => {
+		const index = msgIndex((await json(req)).index);
+		return sessionOp(params[0]!, () => hub.fork(params[0]!, index));
+	});
+	route("GET", "/api/sessions/:key/tree", ({ params }) => sessionOp(params[0]!, () => ({ nodes: hub.tree(params[0]!) })));
+	route("POST", "/api/sessions/:key/tree", async ({ req, params }) => {
+		const id = str((await json(req)).id, 64, "id");
+		await sessionOp(params[0]!, () => hub.switchBranch(params[0]!, id));
+		return { ok: true };
+	});
+
+	route("GET", "/api/usage", async ({ url }) => usage.report(Math.min(365, Math.max(1, Number(url.searchParams.get("days")) || 30))));
 
 	route("POST", "/api/sessions/:key/follow", async ({ req, params }) => {
 		const b = await json(req);

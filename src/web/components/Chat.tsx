@@ -1,21 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatItem, SessionStatus } from "../../shared/protocol.ts";
-import { loadSession, loadStatus, resumeSession, setFollow, setSessionModel } from "../lib/actions.ts";
+import { loadSession, loadStatus, resumeSession, setFollow } from "../lib/actions.ts";
+import { api } from "../lib/api.ts";
 import { folder, toolSummary } from "../lib/format.ts";
 import { line, type Mood } from "../lib/persona.ts";
 import { usePrefs } from "../lib/prefs.ts";
-import { back } from "../lib/router.ts";
+import { back, navigate } from "../lib/router.ts";
 import { markSeen } from "../lib/seen.ts";
 import { watch } from "../lib/socket.ts";
-import { useStore } from "../lib/store.ts";
+import { setState, toast, useStore } from "../lib/store.ts";
 import { Composer } from "./Composer.tsx";
 import { ActivitySheet, useActivityCount, WorkingLine } from "./Activity.tsx";
 import { FilesSheet } from "./Files.tsx";
-import { Activity, Back, Bell, BellOff, Folder, More, TerminalWindow } from "./Icons.tsx";
+import { BranchesSheet, ModelControls } from "./Branches.tsx";
+import { Activity, Back, Bell, BellOff, Branch, Folder, More, TerminalWindow } from "./Icons.tsx";
 import { TerminalPanel } from "./Terminal.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
-import { ApprovalCard, DialogCard, MessageList } from "./Messages.tsx";
+import { ApprovalCard, DialogCard, MessageList, type UserActions } from "./Messages.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { Button, Empty, IconButton } from "./ui.tsx";
 
@@ -88,6 +90,31 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 	const terminal = summary?.kind === "external" && summary.source === "pi";
 	const model = view?.state?.model ?? summary?.model;
 	const ctx = view?.state?.context;
+	const [branches, setBranches] = useState(false);
+
+	const userActions = useMemo<UserActions>(
+		() => ({
+			rewind: async (index) => {
+				try {
+					const r = await api.post<{ text: string }>(`/api/sessions/${sessionKey}/rewind`, { index });
+					setState({ insert: { key: sessionKey, text: r.text, replace: true } });
+					toast("Back before that message. The rest is kept under Branches.");
+				} catch (e) {
+					toast((e as Error).message, "error");
+				}
+			},
+			fork: async (index) => {
+				try {
+					const r = await api.post<{ key: string; text: string }>(`/api/sessions/${sessionKey}/fork`, { index });
+					setState({ insert: { key: r.key, text: r.text, replace: true } });
+					navigate({ name: "session", key: r.key });
+				} catch (e) {
+					toast((e as Error).message, "error");
+				}
+			},
+		}),
+		[sessionKey],
+	);
 
 	return (
 		<div className="flex h-full min-w-0 flex-col">
@@ -111,23 +138,10 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 							<span className="text-[12px] text-faint tabular-nums">{Math.round(ctx.percent)}%</span>
 						</div>
 					)}
-					{deck && status && status.pi.models.length > 1 && (
-						<>
-							<label htmlFor="session-model" className="sr-only">Model</label>
-							<select
-								id="session-model"
-								value={model ?? ""}
-								onChange={(e) => void setSessionModel(sessionKey, e.target.value)}
-								disabled={busy}
-								className="hidden max-w-44 truncate rounded-lg bg-sunken px-2 py-1.5 text-[13px] lg:block"
-							>
-								{status.pi.models.map((m) => (
-									<option key={`${m.provider}/${m.id}`} value={`${m.provider}/${m.id}`}>
-										{m.name}
-									</option>
-								))}
-							</select>
-						</>
+					{deck && (
+						<div className="hidden lg:block">
+							<ModelControls sessionKey={sessionKey} busy={busy} compact />
+						</div>
 					)}
 					{summary?.kind === "external" && (
 						<IconButton label={summary.followed ? "Stop notifications for this session" : "Notify me when this session finishes"} onClick={() => void setFollow(sessionKey, !summary.followed)} active={summary.followed}>
@@ -158,7 +172,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 						</div>
 					)}
 					{summary && (
-						<IconButton label="More: name, pin, color, files, terminal" onClick={() => setMenu(true)}>
+						<IconButton label="More: name, pin, color, model, branches, files, terminal" onClick={() => setMenu(true)}>
 							<More />
 						</IconButton>
 					)}
@@ -168,6 +182,21 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 				<SessionMenu
 					s={summary}
 					onClose={() => setMenu(false)}
+					rowActions={
+						deck && (
+							<Button small onClick={() => (setMenu(false), setBranches(true))}>
+								<Branch size={16} />
+								Branches
+							</Button>
+						)
+					}
+					extra={
+						deck && (
+							<div className="lg:hidden">
+								<ModelControls sessionKey={sessionKey} busy={busy} />
+							</div>
+						)
+					}
 					// On phones the header has room for two buttons; files and the terminal live here.
 					actions={
 						summary.cwd
@@ -179,6 +208,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 					}
 				/>
 			)}
+			{branches && <BranchesSheet sessionKey={sessionKey} onClose={() => setBranches(false)} />}
 			{filesOpen && <FilesSheet sessionKey={sessionKey} onClose={() => setFilesOpen(false)} />}
 			{activity && <ActivitySheet sessionKey={sessionKey} onClose={() => setActivity(false)} />}
 
@@ -196,6 +226,7 @@ export function Chat({ sessionKey }: { sessionKey: string }) {
 			) : (
 				<MessageList
 					items={items}
+					actions={deck && summary?.writable && !busy ? userActions : undefined}
 					footer={
 						view && (view.approvals.length > 0 || view.dialogs.length > 0) ? (
 							<div className="flex flex-col gap-3">

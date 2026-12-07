@@ -1,11 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Approval, ChatItem, Dialog } from "../../shared/protocol.ts";
 import { answerApproval, answerDialog } from "../lib/actions.ts";
 import { cost, duration, tokens, toolSummary } from "../lib/format.ts";
 import { highlightIn, renderMarkdown } from "../lib/markdown.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { isAgentTool } from "../lib/tools.ts";
-import { Check, Chevron, Close, Copy } from "./Icons.tsx";
+import { Branch, Check, Chevron, Close, Copy, Pencil } from "./Icons.tsx";
 import { AgentCard, Gallery, StepGroup, StepRow, type ToolItem } from "./Steps.tsx";
 import { Button } from "./ui.tsx";
 
@@ -40,10 +40,19 @@ function CopyButton({ text }: { text: string }) {
 	);
 }
 
-const UserMessage = memo(function UserMessage({ item }: { item: Extract<ChatItem, { kind: "user" }> }) {
+/** What a user message offers: edit it (back to before it, same session) or branch from it (new session). */
+export interface UserActions {
+	rewind: (index: number) => void;
+	fork: (index: number) => void;
+}
+
+const UserMessage = memo(function UserMessage({ item, index, actions }: { item: Extract<ChatItem, { kind: "user" }>; index: number; actions?: UserActions }) {
+	// Touch has no hover: a tap on the bubble shows the actions.
+	const [open, setOpen] = useState(false);
+	const act = "inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[13px] text-muted hover:bg-sunken hover:text-fg";
 	return (
-		<div className="msg flex justify-end">
-			<div className="flex max-w-[85%] flex-col items-end gap-1.5">
+		<div className="msg group flex justify-end">
+			<div className="flex max-w-[85%] flex-col items-end gap-1.5" onClick={actions ? () => setOpen((o) => !o) : undefined}>
 				{item.images.length > 0 && (
 					<div className="flex flex-wrap justify-end gap-1.5">
 						{item.images.map((src) => (
@@ -54,6 +63,16 @@ const UserMessage = memo(function UserMessage({ item }: { item: Extract<ChatItem
 					</div>
 				)}
 				{item.text && <div className="whitespace-pre-wrap break-words rounded-[18px] rounded-br-md bg-[var(--user-bubble)] px-3.5 py-2 text-[var(--user-fg)]">{item.text}</div>}
+				{actions && (
+					<div className={`${open ? "flex" : "hidden"} gap-0.5 group-hover:flex group-focus-within:flex`} onClick={(e) => e.stopPropagation()}>
+						<button type="button" className={act} onClick={() => actions.rewind(index)} title="Go back to before this message and edit it; the rest stays as a branch">
+							<Pencil size={14} /> Edit
+						</button>
+						<button type="button" className={act} onClick={() => actions.fork(index)} title="A new session with the conversation before this message">
+							<Branch size={14} /> Branch
+						</button>
+					</div>
+				)}
 			</div>
 		</div>
 	);
@@ -192,7 +211,13 @@ function group(items: ChatItem[]): (ChatItem | ToolItem[])[] {
 }
 
 /** The message list. Sticks to the bottom while new output arrives, unless the reader scrolled up. */
-export function MessageList({ items, footer }: { items: ChatItem[]; footer?: React.ReactNode }) {
+export function MessageList({ items, footer, actions }: { items: ChatItem[]; footer?: React.ReactNode; actions?: UserActions }) {
+	// The n-th user message is how the server finds it on the branch (items carry run ids).
+	const userIndex = useMemo(() => {
+		const m = new Map<string, number>();
+		for (const i of items) if (i.kind === "user") m.set(i.id, m.size);
+		return m;
+	}, [items]);
 	const scroller = useRef<HTMLDivElement>(null);
 	const stick = useRef(true);
 	const [showJump, setShowJump] = useState(false);
@@ -226,7 +251,7 @@ export function MessageList({ items, footer }: { items: ChatItem[]; footer?: Rea
 							</div>
 						)
 					) : item.kind === "user" ? (
-						<UserMessage key={item.id} item={item} />
+						<UserMessage key={item.id} item={item} index={userIndex.get(item.id) ?? -1} actions={actions} />
 					) : item.kind === "assistant" ? (
 						<AssistantMessage key={item.id} item={item} />
 					) : item.kind === "tool" ? (

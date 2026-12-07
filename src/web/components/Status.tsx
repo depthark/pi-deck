@@ -6,6 +6,7 @@ import { watchStatus } from "../lib/socket.ts";
 import { toast, useStore } from "../lib/store.ts";
 import { Chevron, Play } from "./Icons.tsx";
 import { Button, Empty, Row, Section, Sheet } from "./ui.tsx";
+import { UsageSection } from "./Usage.tsx";
 
 function Bar({ value, max, warn = 0.9 }: { value: number; max: number; warn?: number }) {
 	const r = max ? value / max : 0;
@@ -129,6 +130,8 @@ export function Status() {
 					<span className="text-muted tabular-nums">{status.version}</span>
 				</Row>
 			</Section>
+
+			<UsageSection />
 
 			{integrations.map((i) =>
 				i.id === "llamacpp" ? (

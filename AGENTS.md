@@ -26,6 +26,7 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 | `src/server/github.ts` | GitHub / Enterprise Server on `forge.ts` (OAuth App, client secret): repositories, organizations, repository creation. |
 | `src/server/meta.ts` | Name, pin and color the user gives a session (by session id in `state.json`). |
 | `src/server/processes.ts` | Programs a finished tool call left running: process-table sampling while tools run, orphans named by the command, Stop (tracked pids only). |
+| `src/server/usage.ts` | Usage across all pi session files (incremental reads, answers counted once by entry id and time) plus the energy ledger `energy.jsonl`. |
 | `src/server/files.ts` | The session folder's files: project index for `@`, listings, read (text, image, binary), save with an mtime check; `inside()` keeps every path in the folder. |
 | `src/server/review.ts` | Review: staged and unstaged hunks, per-hunk and per-file actions (`git apply` on patches rebuilt from git's diff), commit, push, pull / merge requests through `forge.ts`. |
 | `src/server/terminal.ts` | PTY terminals per session (`@lydell/node-pty`, loaded on first use), scrollback, the `/ws/term/<id>` socket. |
@@ -86,6 +87,10 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
   Host, Origin and device checks as `/ws` (one upgrade handler), only in the session's folder,
   closed with the session's key only, at most 12, idle ones killed after 12 hours and all of them
   on shutdown. Input is capped per message; the scrollback is capped at 256 kB.
+- **Messages are named by position for rewind and fork.** Chat items carry run ids while a run
+  streams, so the client sends the n-th user message and the hub finds it on the current branch.
+  Rewind, fork and branch switches need an idle session (`idleLive`). Forking uses a second
+  `SessionManager` on the file: branching moves the manager it runs on to the new file.
 - **Every file path goes through `files.inside()`**: relative to the session folder, real path
   inside it (symlinks and junctions), and for paths that do not exist yet, the nearest existing
   ancestor inside it. Saving compares the mtime the client read.

@@ -1,6 +1,6 @@
 // Small shared controls. Hit areas are at least 44 px on touch screens.
 import { createPortal } from "react-dom";
-import { type ReactNode, useEffect, useRef } from "react";
+import { Component, type ReactNode, useEffect, useRef } from "react";
 import { Close } from "./Icons.tsx";
 
 export function IconButton({ label, onClick, children, active, disabled, className = "" }: { label: string; onClick?: () => void; children: ReactNode; active?: boolean; disabled?: boolean; className?: string }) {
@@ -48,6 +48,31 @@ export function Toggle({ checked, onChange, label, id }: { checked: boolean; onC
 			<span className={`absolute left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow transition-transform ${checked ? "translate-x-5" : ""}`} />
 		</button>
 	);
+}
+
+/** Keeps one screen's crash to that screen: the rest of the app (tabs, list) stays usable.
+ *  `resetKey` clears the error when the user moves to another screen. */
+export class Boundary extends Component<{ resetKey: string; children: ReactNode }, { error?: Error; key?: string }> {
+	state: { error?: Error; key?: string } = {};
+	static getDerivedStateFromError(error: Error) {
+		return { error };
+	}
+	static getDerivedStateFromProps(p: { resetKey: string }, s: { error?: Error; key?: string }) {
+		return s.key === p.resetKey ? null : { error: undefined, key: p.resetKey };
+	}
+	componentDidCatch(error: Error) {
+		console.error("[pi-deck] screen failed:", error);
+	}
+	render() {
+		if (!this.state.error) return this.props.children;
+		return (
+			<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+				<p className="font-semibold">This screen hit an error.</p>
+				<p className="max-w-sm text-[14px] text-muted">{this.state.error.message}. If pi-deck was just updated, reloading picks up the new version.</p>
+				<Button onClick={() => location.reload()}>Reload</Button>
+			</div>
+		);
+	}
 }
 
 /** Bottom sheet on phones, centered panel on wide screens. Escape and the backdrop close it. */

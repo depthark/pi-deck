@@ -9,6 +9,29 @@ notifications and the state of your machine, in one app that installs to your Ho
 
 ![pi-deck on a laptop and a phone: the session list, a chat with steps and a diff](docs/assets/hero.png)
 
+<table>
+<tr>
+<td width="33%"><img src="docs/assets/screens/sessions.png" alt="Session list: pinned, pi-deck and terminal sessions with colors and times"></td>
+<td width="33%"><img src="docs/assets/screens/chat.png" alt="A chat: the request, the agent's steps folded into rows, and its answer"></td>
+<td width="33%"><img src="docs/assets/screens/review.png" alt="Review: a changed file as a hunk with line numbers, Stage and Revert"></td>
+</tr>
+<tr>
+<td align="center">Every pi session, pinned and colored</td>
+<td align="center">Steps fold away; the answer stays readable</td>
+<td align="center">Review hunks, comment on lines, commit, PR</td>
+</tr>
+<tr>
+<td><img src="docs/assets/screens/mention.png" alt="Typing @set in the composer suggests Settings.tsx and theme.ts"></td>
+<td><img src="docs/assets/screens/files.png" alt="Files: a source file with highlighting and tappable line numbers"></td>
+<td><img src="docs/assets/screens/usage.png" alt="Usage: tokens, cost, energy and sessions, tokens per day, tables per model and project"></td>
+</tr>
+<tr>
+<td align="center"><code>@</code> mentions project files</td>
+<td align="center">Browse, read and edit files</td>
+<td align="center">Tokens, cost and Wh across sessions</td>
+</tr>
+</table>
+
 ## Set it up with your agent
 
 The easiest way: give this prompt to pi (or any coding agent) **on the computer where pi runs**.
@@ -41,6 +64,9 @@ MCP servers and settings work exactly as they do in the terminal.
 - **Review.** The changes since the last commit, hunk by hunk: stage, unstage or revert, comment
   on lines for the agent, commit (with a suggested message), push, and open a pull or merge
   request.
+- **Branches.** Edit an earlier message or branch a new session from it; every branch stays
+  reachable. Thinking level next to the model.
+- **Usage.** Tokens, cost and energy (with WattLlama) across all pi sessions, per day and model.
 - **Files.** `@` suggests project files in the composer; browse, read (highlighted), edit and
   save files of the session's folder, and mention a file or a line in the chat.
 - **Terminal.** Real shells in the session's folder, in tabs, on the PC and on the phone (with
