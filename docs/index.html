@@ -11,6 +11,8 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0e11" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <style>
 	:root {
@@ -43,7 +45,7 @@
 	.btn.ghost { background: var(--sunken); color: var(--fg); }
 	.btn svg { inline-size: 18px; block-size: 18px; }
 	.shot { margin: 40px auto 0; max-inline-size: 1080px; }
-	.shot img { inline-size: 100%; block-size: auto; display: block; border-radius: 18px; border: 1px solid var(--line); }
+	.shot img { inline-size: 100%; block-size: auto; aspect-ratio: 16 / 9; display: block; border-radius: 18px; border: 1px solid var(--line); }
 	section { padding-block: 56px 8px; scroll-margin-block-start: 12px; }
 	h2 { font-size: clamp(26px, 3.4vw, 34px); letter-spacing: -0.02em; margin: 0 0 10px; text-wrap: balance; }
 	.lead { color: var(--muted); margin: 0 0 22px; max-inline-size: 720px; text-wrap: pretty; }
@@ -58,7 +60,7 @@
 	.icon { flex: none; display: inline-flex; color: var(--brand); }
 	.icon svg { inline-size: 22px; block-size: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 	.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; }
-	.duo img { inline-size: 100%; max-inline-size: 330px; justify-self: center; border-radius: 34px; border: 1px solid var(--line); }
+	.duo img { inline-size: 100%; max-inline-size: 330px; block-size: auto; aspect-ratio: 390 / 844; justify-self: center; border-radius: 34px; border: 1px solid var(--line); }
 	code, .mono { font-family: var(--mono); font-size: 0.9em; background: var(--code); padding: 0.1em 0.35em; border-radius: 6px; }
 	pre.block { background: var(--code); border-radius: 14px; padding: 16px 18px; overflow-x: auto; font: 14.5px/1.6 var(--mono); margin: 0 0 12px; }
 	ul.plain { padding-inline-start: 20px; color: var(--muted); }
@@ -69,7 +71,7 @@
 	/* Screens: a row of phone screenshots that scrolls sideways and snaps. */
 	.screens { display: grid; grid-auto-flow: column; grid-auto-columns: min(62vw, 230px); gap: 16px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; padding: 4px 20px 16px; margin-inline: -20px; scrollbar-width: thin; }
 	.screens figure { margin: 0; scroll-snap-align: start; }
-	.screens img { inline-size: 100%; block-size: auto; display: block; border-radius: 26px; border: 1px solid var(--line); background: var(--surface); }
+	.screens img { inline-size: 100%; block-size: auto; aspect-ratio: 390 / 844; display: block; border-radius: 26px; border: 1px solid var(--line); background: var(--surface); }
 	.screens figcaption { margin-block-start: 10px; font-size: 14px; color: var(--muted); text-align: center; text-wrap: balance; }
 
 	/* Desktop app: platform downloads. */
