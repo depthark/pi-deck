@@ -188,6 +188,9 @@ function ingest(f: FileInfo, e: any, live: boolean): void {
 		else if (said) f.activity = said;
 		f.lastStop = m.stopReason;
 	}
+	// The hub reports the messages of a session it runs, under ids of its own: repeated from the
+	// file, every message would show twice until the next reload.
+	if (isLive(f.key)) f.list = undefined;
 	if (f.list) {
 		for (const item of f.list.apply(m, e.id)) emit({ t: "item", key: f.key, item });
 	}

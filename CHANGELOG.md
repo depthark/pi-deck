@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Fixed: in a session opened before pi-deck was restarted, a sent message and its answer showed
+  twice for a while, then once again after a reload.
+
 ## 0.6.0
 
 - **Voice calls.** With a speech-to-text and a text-to-speech server configured, the wave button next

@@ -138,3 +138,33 @@ test("the board's line: the last answer of a session opened from its file", asyn
 	assert.match(s.activity!, /answer|More/);
 	assert.equal(s.ask, undefined, "nothing waits for Allow / Deny");
 });
+
+test("a message sent to a session opened from its file appears once", async () => {
+	const { onEvent } = await import("../src/server/bus.ts");
+	const watcher = await import("../src/server/watcher.ts");
+	const p = path.join(dir, "2026-01-02T00-00-00-000Z_once.jsonl");
+	const write = (...l: unknown[]) => fs.appendFileSync(p, l.map((x) => `${JSON.stringify(x)}\n`).join(""));
+	write({ type: "session", version: 3, id: "s-once", timestamp: iso(0), cwd: work }, user("o1", null, "Hello", 1), reply("o2", "o1", "Hi", 2));
+	watcher.initWatcher({ ...loadConfig(), workspace: work });
+	await watcher.rescan();
+	const key = hub.keyForPath(p);
+	const items: string[] = [];
+	const off = onEvent((e) => {
+		if (e.t === "item" && e.key === key) items.push(e.item.id);
+	});
+	try {
+		// The chat is on screen, read from the file; another program's messages arrive through it.
+		assert.equal(watcher.fileSnapshot(key)?.items.length, 2);
+		write(user("o3", "o2", "From a terminal", 3));
+		await watcher.rescan();
+		assert.deepEqual(items, ["o3"]);
+
+		// Once pi-deck runs the session, the run itself reports its messages; the file only repeats them.
+		await hub.openSession(p);
+		write(reply("o4", "o3", "Answer", 4), user("o5", "o4", "Sent from pi-deck", 5));
+		await watcher.rescan();
+		assert.deepEqual(items, ["o3"], "the file must not report messages of a session pi-deck runs");
+	} finally {
+		off();
+	}
+});
