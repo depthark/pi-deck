@@ -10,7 +10,7 @@ on:
         description: Release tag to attach the installers to (e.g. v0.4.0); empty builds main as a test
         required: false
       os:
-        description: Runners to build on, as JSON. When macos-latest has no free machine, try ["macos-15"] or ["macos-26"]
+        description: Runners to build on, as JSON. When macos-latest has no free machine, try ["macos-15"], ["macos-26"] or ["macos-15-intel"]
         required: false
         default: '["windows-latest", "macos-latest", "ubuntu-latest"]'
 
@@ -37,10 +37,23 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run dist:desktop
+      # An Intel Mac builds the same Apple silicon app: it only lacks the arm64 terminal binary.
+      - name: Apple silicon parts on an Intel Mac
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: npm install --no-save --force "@lydell/node-pty-darwin-arm64@$(node -p "require('@lydell/node-pty/package.json').version")"
+      - run: npm run dist:desktop -- ${{ runner.os == 'macOS' && '--mac --arm64' || '' }}
         env:
           # No signing certificates: electron-builder builds unsigned (ad-hoc on Apple silicon).
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Check the Mac app
+        if: runner.os == 'macOS'
+        run: |
+          app=release/mac-arm64/pi-deck.app
+          lipo -archs "$app/Contents/MacOS/pi-deck" | grep -qx arm64
+          pty=$(find "$app" -path "*node-pty-darwin-arm64*" -name "*.node" | head -1)
+          test -n "$pty" && lipo -archs "$pty" | grep -q arm64
+          codesign -dv "$app" 2>&1 | grep -E "Signature|Identifier"
+          codesign --verify --deep "$app"
       - name: Keep the test build
         if: env.TAG == ''
         uses: actions/upload-artifact@v4
