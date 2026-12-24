@@ -41,9 +41,11 @@ jobs:
       - name: Apple silicon parts on an Intel Mac
         if: runner.os == 'macOS' && runner.arch == 'X64'
         run: npm install --no-save --force "@lydell/node-pty-darwin-arm64@$(node -p "require('@lydell/node-pty/package.json').version")"
-      - run: npm run dist:desktop -- ${{ runner.os == 'macOS' && '--mac --arm64' || '' }}
+      - run: npm run dist:desktop -- ${{ runner.os == 'macOS' && '--mac --arm64 -c.mac.identity=- -c.mac.hardenedRuntime=false' || '' }}
         env:
-          # No signing certificates: electron-builder builds unsigned (ad-hoc on Apple silicon).
+          # No signing certificates. The Mac app gets an ad-hoc signature (identity "-"): without one its
+          # seal is broken and macOS calls the download damaged. The hardened runtime would then refuse
+          # to load Electron's own libraries, so it is off.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Check the Mac app
         if: runner.os == 'macOS'
