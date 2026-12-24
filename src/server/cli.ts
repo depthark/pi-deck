@@ -71,7 +71,7 @@ function openBrowser(url: string): void {
 
 async function serve(args: string[]): Promise<void> {
 	const config = loadConfig();
-	const [{ disposeAll, initHub }, { createServer }, { initIntegrations }, { initNotifications }, { piVersion }, { initWatcher }, { killAll: killTerminals }] = await Promise.all([
+	const [{ disposeAll, initHub }, { createServer }, { initIntegrations }, { initNotifications }, { piVersion }, { initWatcher }, { killAll: killTerminals }, { startPreview }] = await Promise.all([
 		import("./hub.ts"),
 		import("./http.ts"),
 		import("./integrations.ts"),
@@ -79,6 +79,7 @@ async function serve(args: string[]): Promise<void> {
 		import("./pi.ts"),
 		import("./watcher.ts"),
 		import("./terminal.ts"),
+		import("./preview.ts"),
 	]);
 	initNotifications();
 	ensureCliToken(
@@ -108,12 +109,15 @@ async function serve(args: string[]): Promise<void> {
 		if (args.includes("--open")) openBrowser(`${url}#pair=${code}`);
 	});
 
+	const preview = startPreview(config);
+
 	const stop = () => {
 		console.log("Stopping pi-deck…");
 		flushState();
 		disposeAll();
 		killTerminals();
 		server.close();
+		preview?.close();
 		setTimeout(() => process.exit(0), 1500).unref();
 	};
 	process.on("SIGINT", stop);

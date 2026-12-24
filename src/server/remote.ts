@@ -2,6 +2,9 @@
 // tailnet (needed for push on iPhone), and pi-deck learns the name and login to accept.
 import { execFile } from "node:child_process";
 import { type Config, saveConfig } from "./config.ts";
+import { previewPort } from "./preview.ts";
+
+const PREVIEW_HTTPS = 8443;
 
 function run(cmd: string, args: string[], timeout = 30_000): Promise<string> {
 	return new Promise((resolve, reject) => {
@@ -33,13 +36,39 @@ ${out}
 Open that link, allow Serve (and HTTPS certificates), then run "pi-deck remote enable" again.`);
 	}
 
+	await publishPreview(config, dns);
 	if (!config.allowedHosts.includes(dns)) config.allowedHosts.push(dns);
 	if (login && !config.remote.allowedLogins.includes(login)) config.remote.allowedLogins.push(login);
 	saveConfig(config);
 	return `https://${dns}/`;
 }
 
+/** The preview gets a port of its own, unless something else is already published there. */
+async function publishPreview(config: Config, dns: string): Promise<void> {
+	if (!config.preview) return;
+	const target = `http://127.0.0.1:${previewPort(config)}`;
+	const https = config.preview.httpsPort || PREVIEW_HTTPS;
+	try {
+		const serve = JSON.parse((await run("tailscale", ["serve", "status", "--json"])) || "{}");
+		const used = serve?.Web?.[`${dns}:${https}`]?.Handlers?.["/"]?.Proxy;
+		if ((used && used !== target) || (!used && serve?.TCP?.[https])) {
+			console.error(`Port ${https} is already published for something else, so the preview stays on this computer. Set preview.httpsPort in config.json to a free port.`);
+			config.preview.httpsPort = 0;
+			return;
+		}
+		await run("tailscale", ["serve", "--bg", `--https=${https}`, target], 20_000);
+		config.preview.httpsPort = https;
+	} catch (e) {
+		console.error(`The preview could not be published: ${(e as Error).message}`);
+		config.preview.httpsPort = 0;
+	}
+}
+
 export async function disableRemote(config: Config): Promise<void> {
+	if (config.preview && config.preview.httpsPort) {
+		await run("tailscale", ["serve", `--https=${config.preview.httpsPort}`, "off"]).catch(() => {});
+		config.preview.httpsPort = 0;
+	}
 	await run("tailscale", ["serve", "--https=443", "off"]).catch(() => {});
 	config.allowedHosts = [];
 	saveConfig(config);

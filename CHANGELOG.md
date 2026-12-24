@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- **Preview.** The globe in the chat header (⋯ → Preview on a phone) shows the app the agent is
+  building: next to the chat on a computer, full screen on a phone, with hot reload. pi-deck finds
+  the session's running servers; you can also type a port. Go to any page, reload, or switch to
+  phone width.
+- For the phone, run `pi-deck remote enable` once more: the preview gets its own port in your
+  tailnet (8443). New setting `preview` changes the ports or turns it off.
+
 ## 0.6.1
 
 - Fixed: in a session opened before pi-deck was restarted, a sent message and its answer showed

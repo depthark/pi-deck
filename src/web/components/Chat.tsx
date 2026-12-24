@@ -12,7 +12,8 @@ import { Composer } from "./Composer.tsx";
 import { ActivitySheet, useActivityCount, WorkingLine } from "./Activity.tsx";
 import { FilesSheet } from "./Files.tsx";
 import { BranchesSheet, ModelControls } from "./Branches.tsx";
-import { Activity, Back, Bell, BellOff, Branch, Close, External, Folder, More, TerminalWindow } from "./Icons.tsx";
+import { Activity, Back, Bell, BellOff, Branch, Close, External, Folder, Globe, More, TerminalWindow } from "./Icons.tsx";
+import { Preview } from "./Preview.tsx";
 import { TerminalPanel } from "./Terminal.tsx";
 import { Mascot } from "./Mascot.tsx";
 import { RepoBar } from "./Repo.tsx";
@@ -69,6 +70,8 @@ export function Chat({ sessionKey, pane }: { sessionKey: string; pane?: { onClos
 	const activeCount = useActivityCount(sessionKey);
 	const [termOpen, setTermOpen] = useState(false);
 	const [filesOpen, setFilesOpen] = useState(false);
+	const [preview, setPreview] = useState(false);
+	const canPreview = !!status?.features.preview && !!summary?.cwd;
 	// In a panel the board keeps the page heading.
 	const Heading = pane ? "h2" : "h1";
 
@@ -114,164 +117,173 @@ export function Chat({ sessionKey, pane }: { sessionKey: string; pane?: { onClos
 	);
 
 	return (
-		<div className="flex h-full min-w-0 flex-col">
-			<header className={`flex-none border-b border-line bg-bg ${pane ? "" : "safe-top"}`}>
-				<div className={`flex items-center gap-1 ${pane ? "min-h-12 px-2" : "min-h-14 px-1.5 md:px-4"}`}>
-					{!pane && (
-						<IconButton label="Back to sessions" onClick={back} className="md:hidden">
-							<Back size={22} />
-						</IconButton>
-					)}
-					<Mascot mood={mood} size={pane ? 24 : 30} />
-					<div className="ml-2 min-w-0 flex-1">
-						<Heading title={summary?.title} className={`truncate font-semibold leading-tight ${pane ? "text-[14px]" : "text-[16px]"}`}>{summary?.title ?? "Session"}</Heading>
-						<p className="truncate font-mono text-[12px] text-muted" aria-live="polite">
-							{quips && busy ? quip : [summary?.source, summary?.cwd ? folder(summary.cwd) : "", model?.split("/").pop()].filter(Boolean).join(" · ")}
-						</p>
-					</div>
-					{!pane && ctx?.percent != null && (
-						<div className="hidden flex-none items-center gap-2 pr-2 sm:flex" title={`Context ${Math.round(ctx.percent)}% of ${ctx.window.toLocaleString()} tokens`}>
-							<div className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken">
-								<div className={`h-full rounded-full ${ctx.percent > 85 ? "bg-warn" : "bg-brand"}`} style={{ width: `${Math.min(100, ctx.percent)}%` }} />
-							</div>
-							<span className="text-[12px] text-faint tabular-nums">{Math.round(ctx.percent)}%</span>
+		<div className="flex h-full min-w-0">
+			<div className="flex h-full min-w-0 flex-1 flex-col">
+				<header className={`flex-none border-b border-line bg-bg ${pane ? "" : "safe-top"}`}>
+					<div className={`flex items-center gap-1 ${pane ? "min-h-12 px-2" : "min-h-14 px-1.5 md:px-4"}`}>
+						{!pane && (
+							<IconButton label="Back to sessions" onClick={back} className="md:hidden">
+								<Back size={22} />
+							</IconButton>
+						)}
+						<Mascot mood={mood} size={pane ? 24 : 30} />
+						<div className="ml-2 min-w-0 flex-1">
+							<Heading title={summary?.title} className={`truncate font-semibold leading-tight ${pane ? "text-[14px]" : "text-[16px]"}`}>{summary?.title ?? "Session"}</Heading>
+							<p className="truncate font-mono text-[12px] text-muted" aria-live="polite">
+								{quips && busy ? quip : [summary?.source, summary?.cwd ? folder(summary.cwd) : "", model?.split("/").pop()].filter(Boolean).join(" · ")}
+							</p>
 						</div>
-					)}
-					{deck && !pane && (
-						<div className="hidden lg:block">
-							<ModelControls sessionKey={sessionKey} busy={busy} compact />
-						</div>
-					)}
-					{summary?.kind === "external" && (
-						<IconButton label={summary.followed ? "Stop notifications for this session" : "Notify me when this session finishes"} onClick={() => void setFollow(sessionKey, !summary.followed)} active={summary.followed}>
-							{summary.followed ? <Bell /> : <BellOff />}
-						</IconButton>
-					)}
-					{summary?.cwd && (
-						// Wide screens only; on phones both are in the ⋯ menu.
-						<span className="hidden sm:contents">
-							<IconButton label="Files" onClick={() => setFilesOpen(true)}>
-								<Folder />
-							</IconButton>
-							<IconButton label={termOpen ? "Hide the terminal" : "Terminal"} onClick={() => setTermOpen(!termOpen)} active={termOpen}>
-								<TerminalWindow />
-							</IconButton>
-						</span>
-					)}
-					{summary && (
-						<div className="relative">
-							<IconButton label={activeCount ? `Activity, ${activeCount} running` : "Activity"} onClick={() => setActivity(true)} active={activeCount > 0}>
-								<Activity />
-							</IconButton>
-							{activeCount > 0 && (
-								<span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-brand-fg tabular-nums">
-									{activeCount}
-								</span>
-							)}
-						</div>
-					)}
-					{summary && (
-						<IconButton label="More: name, pin, color, delete, model, branches, files, terminal" onClick={() => setMenu(true)}>
-							<More />
-						</IconButton>
-					)}
-					{pane && (
-						<>
-							<IconButton label="Open on its own" onClick={() => navigate({ name: "session", key: sessionKey })}>
-								<External size={18} />
-							</IconButton>
-							<IconButton label="Close this panel" onClick={pane.onClose}>
-								<Close size={18} />
-							</IconButton>
-						</>
-					)}
-				</div>
-			</header>
-			{menu && summary && (
-				<SessionMenu
-					s={summary}
-					onClose={() => setMenu(false)}
-					rowActions={
-						deck && (
-							<Button small onClick={() => (setMenu(false), setBranches(true))}>
-								<Branch size={16} />
-								Branches
-							</Button>
-						)
-					}
-					extra={
-						deck && (
-							<div className="lg:hidden">
-								<ModelControls sessionKey={sessionKey} busy={busy} />
+						{!pane && ctx?.percent != null && (
+							<div className="hidden flex-none items-center gap-2 pr-2 sm:flex" title={`Context ${Math.round(ctx.percent)}% of ${ctx.window.toLocaleString()} tokens`}>
+								<div className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken">
+									<div className={`h-full rounded-full ${ctx.percent > 85 ? "bg-warn" : "bg-brand"}`} style={{ width: `${Math.min(100, ctx.percent)}%` }} />
+								</div>
+								<span className="text-[12px] text-faint tabular-nums">{Math.round(ctx.percent)}%</span>
 							</div>
-						)
-					}
-					// On phones the header has room for two buttons; files and the terminal live here.
-					actions={
-						summary.cwd
-							? [
-									{ label: "Files", icon: <Folder size={16} />, onClick: () => (setMenu(false), setFilesOpen(true)) },
-									{ label: termOpen ? "Hide the terminal" : "Terminal", icon: <TerminalWindow size={16} />, onClick: () => (setMenu(false), setTermOpen(!termOpen)) },
-								]
-							: []
-					}
-				/>
-			)}
-			{branches && <BranchesSheet sessionKey={sessionKey} onClose={() => setBranches(false)} />}
-			{filesOpen && <FilesSheet sessionKey={sessionKey} onClose={() => setFilesOpen(false)} />}
-			{activity && <ActivitySheet sessionKey={sessionKey} onClose={() => setActivity(false)} />}
-
-			{view?.error && !items.length ? (
-				<Empty title="Could not open this session" action={<Button onClick={() => void loadSession(sessionKey)}>Try again</Button>}>
-					{view.error}
-				</Empty>
-			) : view?.loading && !items.length ? (
-				<div className="flex flex-1 items-center justify-center text-muted">Loading…</div>
-			) : !items.length ? (
-				<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-					<Mascot mood="idle" size={72} />
-					<p className="text-muted">{summary?.cwd ? `Working in ${summary.cwd}.` : "New session."} Ask for anything; tool calls show up here as they run.</p>
-				</div>
-			) : (
-				<MessageList
-					items={items}
-					actions={deck && summary?.writable && !busy ? userActions : undefined}
-					footer={
-						view && (view.approvals.length > 0 || view.dialogs.length > 0) ? (
-							<div className="flex flex-col gap-3">
-								{view.approvals.map((a) => <ApprovalCard key={a.id} a={a} />)}
-								{view.dialogs.map((d) => <DialogCard key={d.id} d={d} />)}
+						)}
+						{deck && !pane && (
+							<div className="hidden lg:block">
+								<ModelControls sessionKey={sessionKey} busy={busy} compact />
 							</div>
-						) : undefined
-					}
-				/>
-			)}
-
-			{termOpen && <TerminalPanel sessionKey={sessionKey} onClose={() => setTermOpen(false)} />}
-
-			{summary?.writable ? (
-				<Composer
-					key={sessionKey}
-					sessionKey={sessionKey}
-					busy={busy}
-					deck={deck}
-					status={<WorkingLine items={items} busy={busy} waiting={st === "waiting"} />}
-					footer={pane ? undefined : <RepoBar sessionKey={sessionKey} deck={deck} busy={busy} empty={!items.some((i) => i.kind === "user" || i.kind === "assistant")} model={model} />}
-				/>
-			) : summary ? (
-				<div className="safe-bottom flex-none border-t border-line px-4 py-3">
-					<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
-						<p className="text-[14px] text-muted">
-							{terminal ? "This session was started in a terminal. Continue it here to send messages." : `This session runs in ${summary.source}. You can follow it here; reply in ${summary.source}.`}
-						</p>
-						{terminal && (
-							<Button kind="primary" onClick={() => void resumeSession(sessionKey)}>
-								Continue in pi-deck
-							</Button>
+						)}
+						{summary?.kind === "external" && (
+							<IconButton label={summary.followed ? "Stop notifications for this session" : "Notify me when this session finishes"} onClick={() => void setFollow(sessionKey, !summary.followed)} active={summary.followed}>
+								{summary.followed ? <Bell /> : <BellOff />}
+							</IconButton>
+						)}
+						{summary?.cwd && (
+							// Wide screens only; on phones both are in the ⋯ menu.
+							<span className="hidden sm:contents">
+								<IconButton label="Files" onClick={() => setFilesOpen(true)}>
+									<Folder />
+								</IconButton>
+								<IconButton label={termOpen ? "Hide the terminal" : "Terminal"} onClick={() => setTermOpen(!termOpen)} active={termOpen}>
+									<TerminalWindow />
+								</IconButton>
+								{canPreview && (
+									<IconButton label={preview ? "Hide the preview" : "Preview the app"} onClick={() => setPreview(!preview)} active={preview}>
+										<Globe />
+									</IconButton>
+								)}
+							</span>
+						)}
+						{summary && (
+							<div className="relative">
+								<IconButton label={activeCount ? `Activity, ${activeCount} running` : "Activity"} onClick={() => setActivity(true)} active={activeCount > 0}>
+									<Activity />
+								</IconButton>
+								{activeCount > 0 && (
+									<span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-brand-fg tabular-nums">
+										{activeCount}
+									</span>
+								)}
+							</div>
+						)}
+						{summary && (
+							<IconButton label="More: name, pin, color, delete, model, branches, files, terminal, preview" onClick={() => setMenu(true)}>
+								<More />
+							</IconButton>
+						)}
+						{pane && (
+							<>
+								<IconButton label="Open on its own" onClick={() => navigate({ name: "session", key: sessionKey })}>
+									<External size={18} />
+								</IconButton>
+								<IconButton label="Close this panel" onClick={pane.onClose}>
+									<Close size={18} />
+								</IconButton>
+							</>
 						)}
 					</div>
-				</div>
-			) : null}
+				</header>
+				{menu && summary && (
+					<SessionMenu
+						s={summary}
+						onClose={() => setMenu(false)}
+						rowActions={
+							deck && (
+								<Button small onClick={() => (setMenu(false), setBranches(true))}>
+									<Branch size={16} />
+									Branches
+								</Button>
+							)
+						}
+						extra={
+							deck && (
+								<div className="lg:hidden">
+									<ModelControls sessionKey={sessionKey} busy={busy} />
+								</div>
+							)
+						}
+						// On phones the header has room for two buttons; files and the terminal live here.
+						actions={
+							summary.cwd
+								? [
+										{ label: "Files", icon: <Folder size={16} />, onClick: () => (setMenu(false), setFilesOpen(true)) },
+										{ label: termOpen ? "Hide the terminal" : "Terminal", icon: <TerminalWindow size={16} />, onClick: () => (setMenu(false), setTermOpen(!termOpen)) },
+										...(canPreview ? [{ label: "Preview", icon: <Globe size={16} />, onClick: () => (setMenu(false), setPreview(true)) }] : []),
+									]
+								: []
+						}
+					/>
+				)}
+				{branches && <BranchesSheet sessionKey={sessionKey} onClose={() => setBranches(false)} />}
+				{filesOpen && <FilesSheet sessionKey={sessionKey} onClose={() => setFilesOpen(false)} />}
+				{activity && <ActivitySheet sessionKey={sessionKey} onClose={() => setActivity(false)} />}
+
+				{view?.error && !items.length ? (
+					<Empty title="Could not open this session" action={<Button onClick={() => void loadSession(sessionKey)}>Try again</Button>}>
+						{view.error}
+					</Empty>
+				) : view?.loading && !items.length ? (
+					<div className="flex flex-1 items-center justify-center text-muted">Loading…</div>
+				) : !items.length ? (
+					<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+						<Mascot mood="idle" size={72} />
+						<p className="text-muted">{summary?.cwd ? `Working in ${summary.cwd}.` : "New session."} Ask for anything; tool calls show up here as they run.</p>
+					</div>
+				) : (
+					<MessageList
+						items={items}
+						actions={deck && summary?.writable && !busy ? userActions : undefined}
+						footer={
+							view && (view.approvals.length > 0 || view.dialogs.length > 0) ? (
+								<div className="flex flex-col gap-3">
+									{view.approvals.map((a) => <ApprovalCard key={a.id} a={a} />)}
+									{view.dialogs.map((d) => <DialogCard key={d.id} d={d} />)}
+								</div>
+							) : undefined
+						}
+					/>
+				)}
+
+				{termOpen && <TerminalPanel sessionKey={sessionKey} onClose={() => setTermOpen(false)} />}
+
+				{summary?.writable ? (
+					<Composer
+						key={sessionKey}
+						sessionKey={sessionKey}
+						busy={busy}
+						deck={deck}
+						status={<WorkingLine items={items} busy={busy} waiting={st === "waiting"} />}
+						footer={pane ? undefined : <RepoBar sessionKey={sessionKey} deck={deck} busy={busy} empty={!items.some((i) => i.kind === "user" || i.kind === "assistant")} model={model} />}
+					/>
+				) : summary ? (
+					<div className="safe-bottom flex-none border-t border-line px-4 py-3">
+						<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
+							<p className="text-[14px] text-muted">
+								{terminal ? "This session was started in a terminal. Continue it here to send messages." : `This session runs in ${summary.source}. You can follow it here; reply in ${summary.source}.`}
+							</p>
+							{terminal && (
+								<Button kind="primary" onClick={() => void resumeSession(sessionKey)}>
+									Continue in pi-deck
+								</Button>
+							)}
+						</div>
+					</div>
+				) : null}
+			</div>
+			{preview && <Preview key={sessionKey} sessionKey={sessionKey} pane={!!pane} onClose={() => setPreview(false)} />}
 		</div>
 	);
 }

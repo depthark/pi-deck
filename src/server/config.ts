@@ -46,6 +46,9 @@ export interface Config {
 		/** OpenAI-compatible /v1/audio/speech. `language` ("sk") is sent along and is the one spoken answers are written in. */
 		tts: { url: string; model?: string; voice?: string; apiKey?: string; apiKeyEnv?: string; language?: string } | null;
 	};
+	/** Shows a local dev server in pi-deck, on a port of its own. `port`: loopback, two above pi-deck's when
+	 *  0. `httpsPort`: the one `pi-deck remote enable` published in the tailnet, 0 when it did not. */
+	preview: { port: number; httpsPort: number } | false;
 	actions: ActionConfig[];
 	defaults: Settings;
 }
@@ -136,6 +139,7 @@ function defaultConfig(): Config {
 			stt: null,
 			tts: null,
 		},
+		preview: { port: 0, httpsPort: 0 },
 		actions: [],
 		defaults: DEFAULT_SETTINGS,
 	};
@@ -164,6 +168,7 @@ function mergeConfig(base: Config, user: Partial<Config>): Config {
 		...user,
 		remote: { ...base.remote, ...user.remote },
 		integrations: { ...base.integrations, ...user.integrations },
+		preview: user.preview === false ? false : { port: 0, httpsPort: 0, ...user.preview },
 		defaults: {
 			...base.defaults,
 			...user.defaults,
@@ -180,6 +185,7 @@ function validate(c: Config): Config {
 	if (!["127.0.0.1", "::1", "localhost"].includes(c.host) && process.env.PI_DECK_ALLOW_NON_LOOPBACK !== "1") {
 		errs.push(`host "${c.host}" is not loopback. Use Tailscale for remote access (see README), or set PI_DECK_ALLOW_NON_LOOPBACK=1 if you know why you need it`);
 	}
+	if (c.preview) for (const p of [c.preview.port, c.preview.httpsPort]) if (!Number.isInteger(p) || p < 0 || p > 65535 || (p && p === c.port)) errs.push("preview ports must be 0-65535 and differ from port");
 	for (const w of c.watch) if (!w.dir || !w.label) errs.push("every watch entry needs dir and label");
 	for (const a of c.actions) if (!/^[a-z0-9-]{1,40}$/.test(a.id) || !a.command) errs.push(`action "${a.id}" needs an id (a-z, 0-9, -) and a command`);
 	if (errs.length) throw new Error(`config.json: ${errs.join("; ")}`);

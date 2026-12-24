@@ -74,6 +74,9 @@ MCP servers and settings work exactly as they do in the terminal.
   save files of the session's folder, and mention a file or a line in the chat.
 - **Terminal.** Real shells in the session's folder, in tabs, on the PC and on the phone (with
   the keys a touch keyboard lacks).
+- **Preview.** The app the agent is building, live next to the chat or full screen on the phone,
+  with hot reload. pi-deck finds the session's running servers. The page runs on an origin of its
+  own and cannot reach pi-deck.
 - **Isolated worktrees.** A session can work on its own branch in its own folder; merge it back
   or remove it from the bar under the chat.
 - **Agents side by side.** The Agents tab shows every active agent as a card: needs you,
@@ -91,7 +94,7 @@ MCP servers and settings work exactly as they do in the terminal.
 - **Status.** Models, skills, extensions and MCP servers, plus a llama.cpp server or router
   (load and unload models), the GPU and WattLlama power readings when they are there.
 - **Voice.** One microphone button: speech to text on your own server (any Whisper-compatible
-  endpoint), or the browser's dictation.
+  endpoint), or the browser's dictation. With a text-to-speech server too, hands-free voice calls.
 - **Find things fast.** Ctrl/⌘ K jumps to any session; the list shows which agents work, wait
   for you, failed or finished since you looked.
 - **Repositories.** Pick where a session works from a list under the chat: your GitHub and
@@ -185,6 +188,11 @@ The log is `~/.pi-deck/pi-deck.log` (Linux: `journalctl --user -u pi-deck`).
    **Settings → Notifications → Push to this device**. (iOS allows web push only for apps added
    to the Home Screen.) Android: allow notifications when asked.
 
+`pi-deck remote enable` also publishes the preview of your dev servers, on port 8443 of the same
+name. If you enabled remote access before version 0.7, run it once more. An app that calls another
+server by a fixed `http://localhost:…` address will not find it from the phone; let the dev server
+proxy those calls.
+
 `pi-deck remote disable` stops publishing.
 
 ## Configuration
@@ -218,6 +226,10 @@ It can hold tokens, so it is readable by your user only.
     "stt": null, // e.g. { "url": "http://127.0.0.1:8000/v1/audio/transcriptions", "model": "whisper-1" }
     "tts": null  // e.g. { "url": "http://127.0.0.1:8880/v1/audio/speech", "voice": "af_heart", "language": "en" }
   },
+
+  // Preview of local dev servers, or false. port 0 means two above "port";
+  // httpsPort is filled by `pi-deck remote enable`.
+  "preview": { "port": 0, "httpsPort": 0 },
 
   // Buttons on the Status screen. No shell: command and args run as written.
   "actions": [

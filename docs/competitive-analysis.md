@@ -24,6 +24,7 @@ multiplexer for agents) and **Warp** (a terminal with agents).
 | Repository work | Codex and Claude Code run tasks in git worktrees; Codex reviews pull requests. | **Done (0.2–0.3.2):** pick or clone a repository, branches, create a repository on GitHub or GitLab, a worktree per session (opt in) and pull or merge requests from Review. |
 | Plans and artifacts | Antigravity's agents produce plans, task lists, screenshots and recordings you can comment on. | **Partly:** screenshots and pictures the agent saves show in the chat (0.3). **Missing:** plan or to-do panels; pi has no built-in to-do tool, so this waits for an extension convention. |
 | Branching | T3 Chat branches a conversation from any message. | **Done (0.3.4):** edit an earlier message (rewind), branch a new session from it (fork), and switch between branches. |
+| Preview of the app | Claude Code and Codex show the running app in a browser pane; in Codex you comment on the page. | **Done (0.7):** next to the chat or full screen on the phone, with hot reload. **Missing:** comments on the page, and the agent does not see the preview itself. |
 | Scheduled runs | Codex automations run on a schedule in the background. | **Out of scope** for the UI; pi-deck's `notify` command lets your own scheduled scripts report in. |
 
 ## What pi-deck does that the others do not

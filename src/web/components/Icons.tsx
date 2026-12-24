@@ -51,4 +51,6 @@ export const TerminalWindow = (p: P) => <Icon {...p}><rect x="4" y="5" width="16
 export const Diff = (p: P) => <Icon {...p}><path d="M8 4v8M4 8h8M5 18h7M17 4v16M14 17l3 3 3-3" /></Icon>;
 export const Keyboard = (p: P) => <Icon {...p}><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7.5 14h9" /></Icon>;
 export const Layers = (p: P) => <Icon {...p}><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4" /></Icon>;
+export const Reload = (p: P) => <Icon {...p}><path d="M19 12a7 7 0 11-2.1-5M19 4v4h-4" /></Icon>;
+export const Phone = (p: P) => <Icon {...p}><rect x="7" y="3.5" width="10" height="17" rx="2" /><path d="M11 17.5h2" /></Icon>;
 export const External = (p: P) => <Icon {...p}><path d="M14 5h5v5M19 5l-8 8M17 14v4a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 015 18V8.5A1.5 1.5 0 016.5 7H10" /></Icon>;

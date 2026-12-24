@@ -24,6 +24,8 @@ import { type Config, type Device, loadState, saveState, settings } from "./conf
 import * as hub from "./hub.ts";
 import { integrations, llamaModel, runAction, speak, transcribe, watchStatus } from "./integrations.ts";
 import { markSeen, setMeta } from "./meta.ts";
+import { sessionServers } from "./ports.ts";
+import { openPreview, PreviewError, previewOn, previewOrigin, previewPort } from "./preview.ts";
 import { stop as stopProcess } from "./processes.ts";
 import * as files from "./files.ts";
 import * as usage from "./usage.ts";
@@ -53,7 +55,7 @@ type Handler = (c: Ctx) => Promise<unknown> | unknown;
 
 // ---------------------------------------------------------------- helpers
 
-function securityHeaders(res: http.ServerResponse, host: string): void {
+function securityHeaders(res: http.ServerResponse, host: string, frame: string | undefined): void {
 	res.setHeader(
 		"Content-Security-Policy",
 		[
@@ -68,6 +70,8 @@ function securityHeaders(res: http.ServerResponse, host: string): void {
 			"font-src 'self'",
 			"object-src 'none'",
 			"base-uri 'none'",
+			// Only the preview, which has an origin of its own.
+			`frame-src ${frame ?? "'none'"}`,
 			"frame-ancestors 'none'",
 			"form-action 'self'",
 		].join("; "),
@@ -559,7 +563,7 @@ export function buildRoutes(config: Config, version: string): void {
 		pi: await piOverview(config.workspace),
 		integrations: integrations(),
 		actions: config.actions.map((a) => ({ id: a.id, label: a.label, confirm: a.confirm !== false })),
-		features: { push: true, stt: !!config.integrations.stt, tts: !!config.integrations.tts, approvals: settings(config).approvals, relays: relaySources() },
+		features: { push: true, stt: !!config.integrations.stt, tts: !!config.integrations.tts, preview: previewOn(), approvals: settings(config).approvals, relays: relaySources() },
 	}));
 
 	route("POST", "/api/llama/:action", async ({ req, params }) => {
@@ -604,6 +608,18 @@ export function buildRoutes(config: Config, version: string): void {
 	route("POST", "/api/push/test", async () => {
 		await notify(config, "info", "pi-deck", "Notifications work.");
 		return { ok: true };
+	});
+
+	// ----- preview of a local dev server
+	route("GET", "/api/sessions/:key/servers", async ({ params }) => {
+		const snap = hub.snapshot(params[0]!) ?? fileSnapshot(params[0]!);
+		if (!snap) throw new HttpError(404, "Session not found.");
+		return { servers: await sessionServers(params[0]!, snap.items, [config.port, previewPort(config)]) };
+	});
+
+	route("POST", "/api/preview", async ({ req, device }) => {
+		const b = await json(req, 8192);
+		return openPreview(req, config, device!.id, b.port, b.path);
 	});
 
 	// ----- speech to text (audio body, never stored)
@@ -697,7 +713,7 @@ async function targetFolder(t: SessionTarget): Promise<string> {
 	return dir;
 }
 
-const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError || e instanceof files.FileError || e instanceof TrashError ? new HttpError(e.status, e.message) : e);
+const asHttp = (e: unknown) => (e instanceof git.GitError || e instanceof ForgeError || e instanceof files.FileError || e instanceof TrashError || e instanceof PreviewError ? new HttpError(e.status, e.message) : e);
 
 /** The address the browser used: http on loopback, https through tailscale serve. */
 function originOf(req: http.IncomingMessage): string {
@@ -779,7 +795,7 @@ export function createServer(config: Config, version: string): http.Server {
 			res.end(rejected.reason);
 			return;
 		}
-		securityHeaders(res, String(req.headers.host));
+		securityHeaders(res, String(req.headers.host), previewOn() ? previewOrigin(req, config) : undefined);
 
 		if (!url.pathname.startsWith("/api/")) {
 			if (req.method !== "GET" && req.method !== "HEAD") {

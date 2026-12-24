@@ -258,6 +258,9 @@ export function list(sessionKey: string): BackgroundProcess[] {
 		.map((t) => ({ pid: t.pid, command: t.command.slice(0, 500), started: t.started }));
 }
 
+/** Every program started by this session's tool calls that is still tracked. */
+export const sessionPids = (sessionKey: string) => new Set([...tracked.values()].filter((t) => t.sessionKey === sessionKey).map((t) => t.pid));
+
 const SHELL = /^(conhost|sh|bash|dash|zsh|cmd|powershell|pwsh)(\.exe)?$/i;
 
 /** File name of the program a command line starts, with or without quotes around its path. */

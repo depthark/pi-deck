@@ -126,6 +126,12 @@ export interface BackgroundProcess {
 	started: number;
 }
 
+/** A server on the computer that a session's preview can show. */
+export interface PreviewServer {
+	port: number;
+	command: string;
+}
+
 export type NotificationKind = "done" | "waiting" | "error" | "info";
 
 export interface DeckNotification {
@@ -177,6 +183,8 @@ export interface Features {
 	stt: boolean;
 	/** Answers can be read aloud; with `stt` this makes a voice call. */
 	tts: boolean;
+	/** The preview of local servers runs. */
+	preview: boolean;
 	approvals: boolean;
 	relays: string[];
 }
