@@ -114,6 +114,8 @@ Edit `~/.pi-deck/config.json` (show the user the change first, then restart pi-d
   `/v1/audio/transcriptions` endpoint, e.g.
   `"stt": { "url": "http://127.0.0.1:8000/v1/audio/transcriptions", "model": "whisper-1" }`.
   Without it, the button uses the browser's own dictation.
+- **Voice calls**: needs `stt` plus an OpenAI-compatible `/v1/audio/speech` endpoint, e.g.
+  `"tts": { "url": "http://127.0.0.1:8880/v1/audio/speech", "voice": "af_heart", "language": "en" }`.
 - **GitHub / GitLab**: done in the app, **Settings → GitHub** or **GitLab**. The page lists the
   three or four steps (create an OAuth application, paste its ID and secret). Walk the user through
   them if they want; never ask them to paste a secret into the chat.

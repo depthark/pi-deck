@@ -43,6 +43,8 @@ export interface Config {
 		gpu: boolean;
 		/** "openai": multipart /v1/audio/transcriptions (Whisper servers). "raw": audio as the body, answer { text }. */
 		stt: { url: string; format?: "openai" | "raw"; model?: string; apiKey?: string; apiKeyEnv?: string; language?: string } | null;
+		/** OpenAI-compatible /v1/audio/speech. `language` ("sk") is sent along and is the one spoken answers are written in. */
+		tts: { url: string; model?: string; voice?: string; apiKey?: string; apiKeyEnv?: string; language?: string } | null;
 	};
 	actions: ActionConfig[];
 	defaults: Settings;
@@ -132,6 +134,7 @@ function defaultConfig(): Config {
 			wattllama: { url: "http://127.0.0.1:8091" },
 			gpu: true,
 			stt: null,
+			tts: null,
 		},
 		actions: [],
 		defaults: DEFAULT_SETTINGS,

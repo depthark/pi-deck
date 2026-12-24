@@ -215,7 +215,8 @@ It can hold tokens, so it is readable by your user only.
     "llamacpp": { "url": "http://127.0.0.1:8080" },  // or false
     "wattllama": { "url": "http://127.0.0.1:8091" }, // or false
     "gpu": true,                                     // nvidia-smi, if present
-    "stt": null  // e.g. { "url": "http://127.0.0.1:8000/v1/audio/transcriptions", "model": "whisper-1" }
+    "stt": null, // e.g. { "url": "http://127.0.0.1:8000/v1/audio/transcriptions", "model": "whisper-1" }
+    "tts": null  // e.g. { "url": "http://127.0.0.1:8880/v1/audio/speech", "voice": "af_heart", "language": "en" }
   },
 
   // Buttons on the Status screen. No shell: command and args run as written.
@@ -236,6 +237,17 @@ OpenAI itself (`"apiKeyEnv": "OPENAI_API_KEY"`). With `"format": "raw"` pi-deck 
 audio as the request body and expects `{ "text": "…" }`. Recordings are kept in memory only and
 never written to disk. With `stt` set, the microphone button records and transcribes, which also
 works in iPhone Home Screen apps; without it, the button uses the browser's speech recognition.
+
+### Voice calls
+
+`integrations.tts` points to an OpenAI-compatible `/v1/audio/speech` endpoint (Kokoro-FastAPI,
+openedai-speech, OpenAI itself). Together with `stt` it adds a wave button next to the message box in
+pi-deck sessions. In a call the microphone stays open: a pause of 0.8 s ends your sentence, the answer
+is read aloud while it is written, and talking over it interrupts. The call ends when you leave the
+chat. `language` (a code such as `"sk"`) is the language spoken answers are written in and is sent to
+the server; without it, the agent answers in the language you speak. A phone has to keep the screen
+on, which pi-deck asks for. Audio is never written to disk. Loudspeakers work thanks to the browser's
+echo cancellation; headphones are more reliable.
 
 ### Notifications from your scripts
 

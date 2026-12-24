@@ -101,6 +101,9 @@ setup prompt points agents there. Keep the skill in step with the CLI and the RE
 - **Every file path goes through `files.inside()`**: relative to the session folder, real path
   inside it (symlinks and junctions), and for paths that do not exist yet, the nearest existing
   ancestor inside it. Saving compares the mtime the client read.
+- **Voice calls** (`src/web/lib/call.ts`): recordings and spoken answers live in memory only. What is
+  read aloud is decided in `src/shared/speech.ts`. A spoken turn runs with thinking off and restores the
+  level when it settles; a spoken message over an answer aborts it, but never a running tool.
 - **Review never applies a patch from the client.** The client names a hunk by id; the server
   finds it in git's current diff and builds the patch itself. Git-changing review routes use
   `idleRoot` (refused while the agent works).

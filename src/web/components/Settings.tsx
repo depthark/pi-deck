@@ -276,6 +276,7 @@ export function Settings() {
 					<input id="dict-lang" value={prefs.dictationLang} onChange={(e) => setPrefs({ dictationLang: e.target.value })} className="min-h-9 w-28 rounded-lg bg-sunken px-2 font-mono text-[14px]" />
 				</Row>
 				<Row label="Voice messages" detail={status?.features.stt ? "Transcribed by the configured speech-to-text server." : "Off. Add integrations.stt in config.json to record voice messages."} />
+				<Row label="Voice calls" detail={status?.features.stt && status.features.tts ? "On. Start one with the wave button next to the message box." : "Off. They need integrations.stt and integrations.tts in config.json."} />
 			</Section>
 
 			<Section title="Devices" footer="Removing a device signs it out and stops its push notifications.">

@@ -165,7 +165,7 @@ export interface StatusReport {
 }
 
 export interface IntegrationStatus {
-	id: "llamacpp" | "gpu" | "wattllama" | "stt";
+	id: "llamacpp" | "gpu" | "wattllama" | "stt" | "tts";
 	name: string;
 	ok: boolean;
 	detail: string;
@@ -175,6 +175,8 @@ export interface IntegrationStatus {
 export interface Features {
 	push: boolean;
 	stt: boolean;
+	/** Answers can be read aloud; with `stt` this makes a voice call. */
+	tts: boolean;
 	approvals: boolean;
 	relays: string[];
 }
@@ -357,6 +359,7 @@ export type ClientEvent =
 
 export const LIMITS = {
 	promptChars: 100_000,
+	speechChars: 1000,
 	images: 6,
 	imageBytes: 6 * 1024 * 1024,
 	toolOutputChars: 40_000,

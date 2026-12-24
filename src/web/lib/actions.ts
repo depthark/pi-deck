@@ -52,9 +52,9 @@ export async function loadSession(key: string, quiet = false): Promise<void> {
 	}
 }
 
-export async function sendPrompt(key: string, text: string, images: { data: string; mimeType: string }[], mode: "steer" | "followUp" = "followUp"): Promise<boolean> {
+export async function sendPrompt(key: string, text: string, images: { data: string; mimeType: string }[], mode: "steer" | "followUp" = "followUp", voice = false): Promise<boolean> {
 	try {
-		const r = await api.post<{ relayed?: boolean }>(`/api/sessions/${key}/prompt`, { text, images, mode });
+		const r = await api.post<{ relayed?: boolean }>(`/api/sessions/${key}/prompt`, { text, images, mode, voice });
 		if (r.relayed) toast(`Sent to ${getState().sessions[key]?.source ?? "the session"}.`);
 		return true;
 	} catch (e) {

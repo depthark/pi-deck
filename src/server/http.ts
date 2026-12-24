@@ -22,7 +22,7 @@ import {
 import { emit, keyOf, onEvent } from "./bus.ts";
 import { type Config, type Device, loadState, saveState, settings } from "./config.ts";
 import * as hub from "./hub.ts";
-import { integrations, llamaModel, runAction, transcribe, watchStatus } from "./integrations.ts";
+import { integrations, llamaModel, runAction, speak, transcribe, watchStatus } from "./integrations.ts";
 import { markSeen, setMeta } from "./meta.ts";
 import { stop as stopProcess } from "./processes.ts";
 import * as files from "./files.ts";
@@ -220,13 +220,14 @@ export function buildRoutes(config: Config, version: string): void {
 		const imgs = images(b.images);
 		if (!text.trim() && !imgs.length) throw new HttpError(400, "Write a message first.");
 		const mode = b.mode === "steer" ? "steer" : "followUp";
+		const voice = b.voice === true && !!config.integrations.tts;
 		if (!hub.isLive(key)) {
 			const f = fileInfo(key);
 			if (!f) throw new HttpError(404, "Session not found.");
 			if (hub.isDeckSession(f.path)) await hub.openSession(f.path);
 			else return relayPrompt(key, text, imgs).then(() => ({ ok: true, relayed: true }));
 		}
-		await hub.prompt(key, text, imgs, mode);
+		await hub.prompt(key, text, imgs, mode, voice);
 		return { ok: true };
 	});
 
@@ -558,7 +559,7 @@ export function buildRoutes(config: Config, version: string): void {
 		pi: await piOverview(config.workspace),
 		integrations: integrations(),
 		actions: config.actions.map((a) => ({ id: a.id, label: a.label, confirm: a.confirm !== false })),
-		features: { push: true, stt: !!config.integrations.stt, approvals: settings(config).approvals, relays: relaySources() },
+		features: { push: true, stt: !!config.integrations.stt, tts: !!config.integrations.tts, approvals: settings(config).approvals, relays: relaySources() },
 	}));
 
 	route("POST", "/api/llama/:action", async ({ req, params }) => {
@@ -611,6 +612,15 @@ export function buildRoutes(config: Config, version: string): void {
 		if (!/^audio\/[a-z0-9.+-]+/i.test(mime)) throw new HttpError(415, "Expected audio.");
 		const audio = await readBody(req, LIMITS.audioBytes);
 		return { text: await transcribe(audio, mime.split(";")[0]!) };
+	});
+
+	// ----- text to speech (one sentence or so at a time, never stored)
+	route("POST", "/api/tts", async ({ req, res }) => {
+		const text = str((await json(req, 16 * 1024)).text, LIMITS.speechChars, "text").trim();
+		if (!text) throw new HttpError(400, "Nothing to say.");
+		const audio = await speak(text);
+		res.writeHead(200, { "Content-Type": audio.mime, "Content-Length": audio.data.length, "Cache-Control": "no-store" });
+		res.end(audio.data);
 	});
 
 	// ----- settings and devices

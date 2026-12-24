@@ -694,3 +694,15 @@ button:disabled {
 		display: none;
 	}
 }
+
+/* Voice call: four bars that move while someone speaks. */
+.call-bars { display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 28px; height: 24px; }
+.call-bars i { width: 4px; height: 100%; border-radius: 2px; background: var(--muted); transform: scaleY(0.2); }
+.call-bars[data-phase="hearing"] i { background: var(--fg); animation: call-bar 0.7s ease-in-out infinite; }
+.call-bars[data-phase="speaking"] i { background: var(--brand); animation: call-bar 0.9s ease-in-out infinite; }
+.call-bars[data-phase="thinking"] i { background: var(--brand); animation: call-bar 1.8s ease-in-out infinite; opacity: 0.6; }
+.call-bars i:nth-child(2) { animation-delay: -0.5s !important; }
+.call-bars i:nth-child(3) { animation-delay: -0.25s !important; }
+.call-bars i:nth-child(4) { animation-delay: -0.65s !important; }
+@keyframes call-bar { 0%, 100% { transform: scaleY(0.25); } 50% { transform: scaleY(0.95); } }
+@media (prefers-reduced-motion: reduce) { .call-bars i { animation: none !important; } .call-bars[data-phase="speaking"] i, .call-bars[data-phase="hearing"] i { transform: scaleY(0.7); } }

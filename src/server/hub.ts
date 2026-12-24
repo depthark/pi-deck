@@ -8,7 +8,7 @@ import { createAgentSession, SessionManager, type AgentSession } from "@earendil
 import type { Approval, ChatItem, Dialog, SessionSnapshot, SessionState, SessionStatus, SessionSummary, TreeNode } from "../shared/protocol.ts";
 import { emit } from "./bus.ts";
 import { type Config, loadState, saveState, settings } from "./config.ts";
-import { averagePower } from "./integrations.ts";
+import { averagePower, voiceNote } from "./integrations.ts";
 import { recordEnergy } from "./usage.ts";
 import { decorate } from "./meta.ts";
 import * as processes from "./processes.ts";
@@ -53,6 +53,8 @@ interface Live {
 	toolOut: Map<string, string>;
 	toolTimer?: NodeJS.Timeout;
 	runHadError: boolean;
+	/** Set while a spoken turn runs: the thinking level to go back to. */
+	voice?: { level: string };
 }
 
 const live = new Map<string, Live>();
@@ -126,6 +128,7 @@ async function start(manager: SessionManager, cwd: string, modelRef?: string): P
 			const allowed = await askApproval(self, event.toolName, event.input, ctx.signal);
 			return allowed ? undefined : { block: true, reason: DENIED };
 		});
+		pi.on("before_agent_start", () => (self?.voice ? { message: { customType: "pi-deck-voice", content: voiceNote(), display: false } } : undefined));
 	};
 
 	const loader = await resourceLoader(cwd, [approvalExtension]);
@@ -518,6 +521,7 @@ function handle(l: Live, ev: any): void {
 
 		case "agent_settled": {
 			flushDeltas(l);
+			endVoiceTurn(l);
 			const failed = l.runHadError && !ev.aborted;
 			setStatus(l, failed ? "error" : "idle");
 			emit({ t: "state", state: state(l) });
@@ -558,18 +562,36 @@ function flushToolOutput(l: Live): void {
 
 // ---------------------------------------------------------------- prompting
 
-export async function prompt(key: string, text: string, images: { data: string; mimeType: string }[], mode?: "steer" | "followUp"): Promise<void> {
+export async function prompt(key: string, text: string, images: { data: string; mimeType: string }[], mode?: "steer" | "followUp", voice = false): Promise<void> {
 	const l = live.get(key);
 	if (!l) throw new Error("Session is not open.");
 	l.lastActive = Date.now();
 	const imgs = images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }));
 	const opts: any = { images: imgs.length ? imgs : undefined };
+	// Talking over an answer replaces it: a queued message would wait until the old one is written
+	// to its end. A running tool is left alone; the message reaches the agent after it.
+	if (voice && !l.session.isIdle && l.status === "thinking") {
+		await l.session.abort();
+		endVoiceTurn(l);
+	}
 	if (!l.session.isIdle) opts.streamingBehavior = mode ?? "followUp";
+	else if (voice) {
+		// In a call the wait counts more than depth: no thinking for this turn.
+		l.voice = { level: l.session.thinkingLevel };
+		if ((l.session.getAvailableThinkingLevels() as string[]).includes("off")) l.session.setThinkingLevel("off");
+	}
 	// prompt() resolves when the run ends; the request returns as soon as it is accepted.
 	l.session.prompt(text, opts).catch((e: Error) => {
+		endVoiceTurn(l);
 		addNotice(l, e.message, "error");
 		setStatus(l, "error");
 	});
+}
+
+function endVoiceTurn(l: Live): void {
+	const v = l.voice;
+	l.voice = undefined;
+	if (v && l.session.thinkingLevel !== v.level) l.session.setThinkingLevel(v.level as any);
 }
 
 export async function abort(key: string): Promise<void> {

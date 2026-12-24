@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- **Voice calls.** With a speech-to-text and a text-to-speech server configured, the wave button next
+  to the message box starts a hands-free conversation: a pause ends what you say, and the answer is
+  read aloud sentence by sentence while it is written. Talk over it to interrupt. Code, tables and
+  links stay in the chat and are not read out. Spoken turns run without thinking, for short waits.
+- New setting `integrations.tts`: any OpenAI-compatible `/v1/audio/speech` server. Its `language`
+  also sets the language of spoken answers.
+
 ## 0.5.0
 
 - **Agents.** A new tab with every active session as a card that says what its agent does:

@@ -16,6 +16,8 @@ import type {
 	StatusReport,
 } from "../../shared/protocol.ts";
 
+import type { CallState } from "./call.ts";
+
 export interface SessionView {
 	items: ChatItem[];
 	state?: SessionState;
@@ -74,6 +76,8 @@ export interface AppState {
 	forges: Partial<Record<ForgeId, ForgeStatus>>;
 	/** Text another screen asks the composer of a session to add (a file path). */
 	insert?: { key: string; text: string; replace?: boolean };
+	/** The voice call, at most one. */
+	call?: CallState;
 	/** Sessions open side by side on the board (wide screens), oldest first. */
 	panels: string[];
 	toast?: { id: number; text: string; kind: "info" | "error"; action?: { label: string; run: () => void } };

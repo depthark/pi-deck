@@ -32,5 +32,11 @@ export const api = {
 	get: <T>(url: string) => request<T>("GET", url),
 	post: <T>(url: string, body: unknown = {}) => request<T>("POST", url, body),
 	del: <T>(url: string, body: unknown = {}) => request<T>("DELETE", url, body),
+	/** A POST answered with sound instead of JSON. */
+	audio: async (url: string, body: unknown): Promise<ArrayBuffer> => {
+		const res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { "X-Pi-Deck": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+		if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`);
+		return res.arrayBuffer();
+	},
 	upload: <T>(url: string, data: Blob, type: string) => request<T>("POST", url, undefined, { data, type }),
 };

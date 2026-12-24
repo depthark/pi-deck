@@ -41,7 +41,7 @@ async function getJson(url: string, ms = 2500): Promise<any> {
 }
 
 async function poll(): Promise<void> {
-	const out = await Promise.all([llama(), gpu(), watt(), stt()]);
+	const out = await Promise.all([llama(), gpu(), watt(), endpoint("stt", "Speech to text"), endpoint("tts", "Voice")]);
 	latest = out.filter((x): x is IntegrationStatus => !!x);
 	emit({ t: "integrations", integrations: latest });
 }
@@ -138,15 +138,15 @@ export function averagePower(from: number, to: number): number | undefined {
 	return s.reduce((a, p) => a + p.w, 0) / s.length;
 }
 
-async function stt(): Promise<IntegrationStatus | null> {
-	const c = config.integrations.stt;
+async function endpoint(id: "stt" | "tts", name: string): Promise<IntegrationStatus | null> {
+	const c = config.integrations[id];
 	if (!c) return null;
 	try {
 		const u = new URL(c.url);
 		await fetch(`${u.origin}/`, { signal: AbortSignal.timeout(2000) });
-		return { id: "stt", name: "Speech to text", ok: true, detail: u.host };
+		return { id, name, ok: true, detail: u.host };
 	} catch {
-		return { id: "stt", name: "Speech to text", ok: false, detail: `not reachable at ${c.url}` };
+		return { id, name, ok: false, detail: `not reachable at ${c.url}` };
 	}
 }
 
@@ -190,6 +190,40 @@ export async function transcribe(audio: Buffer, mime: string): Promise<string> {
 	// OpenAI-style servers answer { text }; some wrappers nest it ({ text: { text, language } }).
 	const text = typeof j.text === "string" ? j.text : typeof j.text?.text === "string" ? j.text.text : "";
 	return text.trim();
+}
+
+// ---------------------------------------------------------------- text to speech
+
+const MAX_SPEECH_BYTES = 32 * 1024 * 1024;
+
+export async function speak(text: string): Promise<{ data: Buffer; mime: string }> {
+	const c = config.integrations.tts;
+	if (!c) throw new Error("Text to speech is not configured.");
+	const key = c.apiKey ?? (c.apiKeyEnv ? process.env[c.apiKeyEnv] : undefined);
+	const res = await fetch(c.url, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+		body: JSON.stringify({ model: c.model ?? "tts-1", voice: c.voice ?? "alloy", input: text, response_format: "wav", ...(c.language ? { language: c.language } : {}) }),
+		signal: AbortSignal.timeout(60_000),
+	});
+	if (!res.ok) throw new Error(`Text to speech failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+	const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+	if (!/^audio\/[a-z0-9.+-]+$/.test(mime)) throw new Error("Text to speech did not answer with audio.");
+	const data = Buffer.from(await res.arrayBuffer());
+	if (data.length > MAX_SPEECH_BYTES) throw new Error("Text to speech answered with too much audio.");
+	return { data, mime };
+}
+
+/** Told to the model on spoken turns, next to the message and not shown in the chat. */
+export function voiceNote(): string {
+	const code = config.integrations.tts?.language;
+	let language = "the language the person speaks";
+	try {
+		if (code) language = new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? language;
+	} catch {
+		/* not a language code */
+	}
+	return `The last message was spoken in a voice call and transcribed, so words may be misheard. Your answer is read aloud: write it only in ${language}, usually in one to three short, natural sentences and at most ten when asked for something long, without markdown, lists, code or links.`;
 }
 
 // ---------------------------------------------------------------- actions

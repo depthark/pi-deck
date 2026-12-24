@@ -4,17 +4,27 @@ import { LIMITS } from "../../shared/protocol.ts";
 import { abortSession, sendPrompt } from "../lib/actions.ts";
 import { api } from "../lib/api.ts";
 import { dictate, dictationSupported, type PendingImage, readImage, recordingSupported, startRecording } from "../lib/media.ts";
-import { VoiceStrip } from "./Voice.tsx";
+import { callSupported, endCall, startCall } from "../lib/call.ts";
+import { CallStrip, VoiceStrip } from "./Voice.tsx";
 import { usePrefs } from "../lib/prefs.ts";
-import { setState, toast, useStore } from "../lib/store.ts";
-import { Clip, Close, Mic, Send, Stop } from "./Icons.tsx";
+import { getState, setState, toast, useStore } from "../lib/store.ts";
+import { Clip, Close, Mic, Send, Stop, Wave } from "./Icons.tsx";
 import { IconButton } from "./ui.tsx";
 
 const DRAFT_KEY = (k: string) => `pi-deck:draft:${k}`;
 
 export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKey: string; busy: boolean; deck: boolean; footer?: ReactNode; status?: ReactNode }) {
 	const sttOn = useStore((s) => s.status?.features.stt ?? false);
+	const canCall = useStore((s) => !!s.status?.features.stt && !!s.status.features.tts) && deck && callSupported();
+	const call = useStore((s) => (s.call?.key === sessionKey ? s.call : undefined));
 	const { dictationLang } = usePrefs();
+	// Leaving the chat hangs up: nobody expects an open microphone behind another screen.
+	useEffect(
+		() => () => {
+			if (getState().call?.key === sessionKey) endCall();
+		},
+		[sessionKey],
+	);
 	const [text, setText] = useState(() => {
 		try {
 			return localStorage.getItem(DRAFT_KEY(sessionKey)) ?? "";
@@ -234,6 +244,7 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 					</div>
 				)}
 				{status}
+				{call && <CallStrip call={call} />}
 				{(recording || transcribing) && <VoiceStrip started={recording?.started} transcribing={transcribing} onCancel={() => (recording?.cancel(), setRecording(null))} onDone={() => void finishVoice()} />}
 				{busy && !!text.trim() && (
 					<label className="mb-1.5 inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-[13px] text-muted">
@@ -296,7 +307,12 @@ export function Composer({ sessionKey, busy, deck, footer, status }: { sessionKe
 						}}
 						className="max-h-[33dvh] min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-[10px] text-[16px] leading-6 outline-none placeholder:text-faint"
 					/>
-					{(canRecord || canDictate) && (
+					{canCall && !call && !text && !recording && !listening && !transcribing && (
+						<IconButton label="Start a voice call" onClick={() => void startCall(sessionKey)}>
+							<Wave />
+						</IconButton>
+					)}
+					{!call && (canRecord || canDictate) && (
 						<IconButton label={listening ? "Stop dictation" : recording ? "Stop and transcribe" : canRecord ? "Speak a message" : "Dictate"} onClick={micPressed} active={!!listening || !!recording} disabled={transcribing}>
 							<Mic />
 						</IconButton>
