@@ -9,6 +9,10 @@ on:
       tag:
         description: Release tag to attach the installers to (e.g. v0.4.0); empty builds main as a test
         required: false
+      os:
+        description: Runners to build on, as JSON. When macos-latest has no free machine, try ["macos-15"] or ["macos-26"]
+        required: false
+        default: '["windows-latest", "macos-latest", "ubuntu-latest"]'
 
 permissions:
   contents: write
@@ -18,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "macos-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # A stuck runner (npm ci has hung for hours) fails fast instead of holding the queue.
     timeout-minutes: 40
